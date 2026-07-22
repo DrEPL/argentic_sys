@@ -1,0 +1,259 @@
+# DECISIONS — Argentic_Sys
+
+Journal des décisions techniques et produit structurantes du projet BRVM·AI.
+Une décision par bloc, la plus récente en haut.
+
+---
+
+## 2026-07-21 — Retrait de Kafka en v1
+
+**Décision** : Apache Kafka est retiré du périmètre v1. La communication entre ingestion
+et agents passe par des mécanismes simples — base de données + tâches planifiées (cron),
+cache Redis pour le temps réel — sans message broker.
+
+**Raison** : le débit réel mesuré est de **1,05 event/s** (316 instruments rafraîchis
+toutes les 5 min), contre une cible CDC (§3.1) de > 10 000 events/s — surdimensionnement
+d'un facteur ~9 500. La source de référence (BOC) est par ailleurs un **fichier
+quotidien**, pas un flux : l'architecture réelle est un batch journalier + poll HTML
+léger. Kafka (cluster, exploitation, compétence) coûte cher pour un débit que gère une
+simple table Postgres avec un cron.
+
+**Alternatives considérées** :
+- Conserver Kafka (CDC initial) : rejeté, coût opérationnel injustifié vu le débit.
+- Redis Streams / NATS : non retenus en v1, même surdimensionnement pour le besoin.
+
+**Conséquences** :
+- Allège la Phase 1 (6 sem.) et le poste DevOps (3 mois-homme, §9.4).
+- Supprime les 7 topics du §4.2 : remplacés par tables + cron + Redis pub/sub.
+- **Réversible** (« pour l'instant ») : réintroduire Kafka si un besoin réel de replay
+  ou de multi-consommateurs émerge (montée en charge M18+, §3.2).
+- CDC à mettre à jour en conséquence (§3.1, §4.1, §4.2, §9.4).
+
+**Décideurs** : PO + Tech Lead.
+
+---
+
+## 2026-07-21 — Architecture à trois sources de données de marché
+
+**Décision** : le pipeline de données actions repose sur trois sources indépendantes
+qui se recoupent, chacune avec un rôle défini :
+- **BOC (PDF officiel)** — source de référence, opposable, sert de vérité terrain.
+- **Dépôt GitHub `Fredysessie/brvm-data-public`** — backfill historique 1998→2018,
+  que le BOC ne couvre pas (archive BOC limitée à 2018).
+- **Sika Finance (API JSON `POST /api/general/GetHistos`)** — complément OHLC
+  (haut/bas, absents du BOC) et source de secours, historique depuis 2007.
+
+**Alternatives considérées** :
+- Source unique (BOC seul) : rejetée. Archive limitée à 2018, et pas de haut/bas.
+  Une seule source = aucun moyen de détecter ses propres anomalies.
+- `african-markets.com` : rejetée (voir bloc dédié — opt-out IA).
+- Agrégateurs internationaux (Twelve Data, Yahoo, EODHD) : rejetés, ne couvrent
+  pas réellement la BRVM (vérifié : 0 donnée exploitable).
+
+**Conséquences** :
+- Le croisement des trois sources sur la période 2018→présent fournit le contrôle
+  qualité : concordance vérifiée à 147/147 (7 titres × 21 séances) entre GitHub et BOC.
+- Profondeur utile différenciée : **clôtures fiables depuis 1998**, **vrais haut/bas
+  seulement depuis ~2014** (avant, O=H=L=C synthétiques). À écrire dans la révision
+  de F01-02.
+- GitHub et Sika sont des sources tierces non officielles, sans garantie de stabilité :
+  acceptables pour un backfill ponctuel, à ne pas mettre en dépendance de production
+  critique. La question de la **licence de rediffusion commerciale** reste ouverte
+  (parquée par le PO, à traiter avant commercialisation).
+
+**Décideurs** : Tech Lead, sur données du spike (`spike-data/RAPPORT_SPIKE.md`).
+
+---
+
+## 2026-07-21 — Flottant par société : fiches sociétés officielles BRVM
+
+**Décision** : le flottant (free float) et le nombre d'actions de chaque société sont
+sourcés depuis les fiches sociétés officielles de la BRVM
+(`brvm.org/fr/emetteurs/societes-cotees/{slug}`).
+
+**Raison** : la capitalisation flottante est requise par le Safety Score (§2.2.3,
+métrique liquidité, pondération 15 %) et n'est **pas** dans les lignes de cotation du
+BOC (cap. globale marché uniquement). La fiche société officielle donne nombre
+d'actions, flottant en %, capital social et actionnariat — vérifié sur AGL/SDSC
+(54 435 300 actions, flottant 25,01 %).
+
+**Alternatives considérées** :
+- `african-markets.com` (affiche la M.Cap par titre) : rejetée, opt-out IA.
+- Calcul depuis cap. globale : impossible, la cap. par titre n'est pas décomposée.
+
+**Conséquences** :
+- Donnée de référence **annuelle**, parfois datée (flottant AGL arrêté au 31/12/2022).
+  Rafraîchissement annuel suffisant — le flottant bouge peu.
+- 47 fiches à récolter et à rattacher au référentiel `instruments`.
+- Capitalisation flottante = flottant % × nombre d'actions × cours (recalculée, pas stockée).
+
+**Décideurs** : Tech Lead.
+
+---
+
+## 2026-07-21 — Duration obligataire calculée en interne, pas sourcée
+
+**Décision** : la duration des obligations est **calculée** à partir des champs du BOC,
+et non recherchée auprès d'une source externe.
+
+**Raison** : le BOC (pages obligations 4–8) publie taux de coupon, échéance, fréquence
+(A/S/T), montant du coupon, prochaine date de détachement, valeur nominale, type
+d'amortissement, cours et coupon couru. C'est suffisant pour reconstruire l'échéancier
+de flux et calculer la duration. (Corrige le spike n°1 qui la déclarait « absente ».)
+
+**Conséquences** :
+- Travail restant : décoder les codes d'amortissement (`AC` / `ACD`) pour bâtir
+  l'échéancier exact.
+- La **notation** reste, elle, une dépendance externe partielle : Bloomfield/WARA ne
+  couvrent que 28 émetteurs sur 45, et **les obligations souveraines (le gros du
+  marché) ne sont pas notées** — pour elles, rating pays (Moody's/S&P/Fitch), source
+  distincte. Le Safety Score obligataire aura donc deux régimes de notation.
+- Le référentiel obligataire doit être filtré par date d'échéance (des titres échus
+  depuis 2017 restent listés dans le BOC).
+
+**Décideurs** : Tech Lead.
+
+---
+
+## 2026-07-21 — Écartement de african-markets.com comme source
+
+**Décision** : `african-markets.com` n'est pas utilisé comme source de données, malgré
+un contenu exploitable (M.Cap par titre, dividendes, rapports).
+
+**Raison** : son `robots.txt` déclare une opposition explicite et lisible par machine
+à l'usage IA — `Content-Signal: ai-train=no`, `Disallow: /` pour ClaudeBot/GPTBot/
+CCBot/Google-Extended, et une réserve de droits au titre de l'article 4 de la directive
+UE 2019/790 (opt-out fouille de textes et données). Alimenter une plateforme d'analyse
+IA avec cette source irait contre une volonté déclarée.
+
+**Conséquences** : les données que ce site apportait (flottant/M.Cap) sont sourcées
+ailleurs — fiches sociétés officielles BRVM (voir bloc dédié).
+
+**Décideurs** : Tech Lead.
+
+---
+
+## 2026-07-21 — Source de référence des données de marché : Bulletin Officiel de la Cote (PDF)
+
+**Décision** : le Bulletin Officiel de la Cote (BOC), PDF quotidien publié par la BRVM
+à l'URL prédictible `https://www.brvm.org/sites/default/files/boc_YYYYMMDD_2.pdf`,
+est la source de référence pour toutes les données de cotation actions.
+La page HTML `/fr/cours-actions/0` reste utilisée, mais **uniquement** pour le
+rafraîchissement intra-séance, jamais comme source de vérité.
+
+**Alternatives considérées** :
+- Page HTML `/fr/cours-actions/0` comme source primaire : rejetée. Ses champs dérivés
+  contredisent ses propres champs bruts — **17 lignes cohérentes sur 47** (ex. CBIBF
+  affiché à −4,55 % alors que ses cours donnent −0,94 %). Cause probable : cache partiel
+  côté BRVM. Le BOC, lui, est à **1 033 / 1 033** sur le même contrôle.
+- Sika Finance comme source primaire : rejetée, URLs sondées en 404, pas de point
+  d'entrée stable identifié.
+- Achat de flux auprès d'une SGI : non exploré à ce stade, coût inconnu. À rouvrir si
+  le besoin temps réel devient contractuel (plan Enterprise).
+
+**Conséquences** :
+- Le pipeline principal est un **batch quotidien**, pas un flux temps réel.
+- Le BOC apporte des champs absents de la page HTML : valeur transigée, variation
+  annuelle, dividende (montant + date), rendement net, PER, code secteur, indices,
+  carnet d'ordres. Gisement à exploiter pour le scoring de risque et de liquidité.
+- Dépendance à la stabilité de mise en page du PDF. Vérifiée sur 2018→2026, mais
+  toute dérive future casse l'extracteur : prévoir un test de non-régression sur
+  un BOC de référence figé.
+
+**Décideurs** : Tech Lead, sur données du spike (`spike-data/RAPPORT_SPIKE.md`).
+
+---
+
+## 2026-07-21 — Aucun champ dérivé publié n'est stocké tel quel
+
+**Décision** : le pipeline ne persiste que les champs bruts (cours, volumes, dates).
+Toute grandeur dérivée — variation jour, variation annuelle, rendement — est
+**recalculée** à partir des champs bruts stockés.
+
+**Raison** : la page HTML BRVM publie des variations arithmétiquement incompatibles
+avec les cours de la même page (30 lignes sur 47 en écart). Stocker un dérivé publié,
+c'est importer silencieusement l'erreur de la source dans les jeux d'entraînement ML,
+sans aucun moyen de la détecter en aval.
+
+**Implémentation** :
+- Les champs dérivés de la source sont conservés à part, en **colonne de contrôle**
+  uniquement, jamais servis à l'utilisateur ni consommés par les modèles.
+- Règle de validation (rattachée à F01-04) : si
+  `|variation_publiée − variation_recalculée| > 0,02 pt`, la ligne est marquée
+  suspecte et une alerte d'ingestion est levée.
+
+**Décideurs** : Tech Lead.
+
+---
+
+## 2026-07-21 — Parsing du BOC par coordonnées, pas par expression régulière sur le texte
+
+**Décision** : l'extraction des tables du BOC segmente les colonnes sur les
+**coordonnées x des mots** (`pdfplumber.extract_words`), avec un seuil de rupture
+de colonne à 5 pt.
+
+**Raison** : le BOC utilise l'espace à la fois comme séparateur de milliers (`15 930`)
+et comme séparateur de colonnes. Un parsing textuel est donc structurellement ambigu
+et produit des valeurs fausses **silencieusement** : la première implémentation par
+regex a fusionné `15 930 15 930` en `1593015930` sans lever d'erreur. Les coordonnées
+lèvent l'ambiguïté sans heuristique : écart intra-nombre ≈ 2 pt, écart inter-colonnes
+≈ 10 pt.
+
+**Implémentation** : `spike-data/extract_boc.py`, fonctions `group_cells()` et
+`parse_line()`. Constante `COL_GAP = 5.0`.
+
+**Conséquences** :
+- Le seuil de 5 pt est calibré sur la mise en page 2026. À re-vérifier si le format
+  du BOC évolue.
+- Un contrôle de cohérence arithmétique doit rester en sortie d'extracteur : c'est
+  lui qui a révélé le bug de fusion, pas l'absence d'exception.
+
+**Décideurs** : Tech Lead.
+
+---
+
+## 2026-07-21 — Détection des ajustements de capital sans source externe
+
+**Décision** : les ruptures de continuité de cours (`cours_precedent(J) ≠ clôture(J−1)`)
+sont expliquées à partir du champ dividende du BOC lui-même, sans recours à un
+fournisseur externe.
+
+**Raison** : sur l'extraction de contrôle (22 séances, 986 transitions), les
+**4 seules discontinuités** correspondent toutes à un détachement de dividende,
+vérifié au chiffre près — TTLS : `4 110 − 176,65 = 3 935` (ex-date 16/07) ;
+ETIT : `37 − 0,92 = 36` (ex-date 30/06). Le BOC porte le montant et la date du
+dividende sur la même ligne que la cotation.
+
+**Implémentation** (rattachée à F01-07) : toute rupture de continuité doit être
+expliquée par un dividende connu à cette date. Sinon, elle est signalée comme anomalie
+et bloque l'ingestion de la ligne.
+
+**Conséquences** :
+- F01-07 ne nécessite pas de source externe payante.
+- Ne couvre que les détachements de dividende. Les splits et augmentations de capital
+  restent à traiter — non observés sur la fenêtre de 22 séances, donc non validés.
+
+**Décideurs** : Tech Lead.
+
+---
+
+## 2026-07-21 — Respect du Crawl-delay et cache disque des BOC
+
+**Décision** : tout accès à `brvm.org` respecte le `Crawl-delay: 10` déclaré dans
+`robots.txt`. Les PDF téléchargés sont mis en cache sur disque et jamais re-téléchargés.
+
+**Raison** : contrainte déclarée par la source, et le respecter ne coûte rien —
+le backfill complet de l'historique tient en ~5,6 h de machine en une seule passe,
+et la mise à jour quotidienne en 10 s. Aucun chemin utile n'est interdit par
+`robots.txt`.
+
+**Implémentation** : `spike-data/extract_boc.py`, constante `CRAWL_DELAY = 10`,
+cache dans `out/pdf_cache/`.
+
+**Conséquences** : le débit d'ingestion est plafonné par construction. Sans effet sur
+le besoin réel (1,05 event/s mesuré), mais interdit tout scraping agressif en cas
+d'évolution du besoin — ce qui est voulu.
+
+**Décideurs** : Tech Lead.
+
+---

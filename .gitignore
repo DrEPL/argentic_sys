@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Claude Code local settings (machine-specific)
+.claude/settings.local.json
+
+# Spike : BOC téléchargés / générés — régénérables, volumineux (~21 Mo)
+spike-data/out/pdf_cache/
+spike-data/out/*.pdf
+
+# OS
+Thumbs.db
+.DS_Store
