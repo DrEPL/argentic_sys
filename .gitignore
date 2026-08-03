@@ -12,6 +12,13 @@ venv/
 spike-data/out/pdf_cache/
 spike-data/out/*.pdf
 
+# Jupyter / notebooks
+.ipynb_checkpoints/
+
+# Node / frontend (à venir)
+node_modules/
+.next/
+
 # OS
 Thumbs.db
 .DS_Store
