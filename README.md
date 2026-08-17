@@ -8,8 +8,9 @@ des Valeurs Mobilières** (BRVM — 8 pays UEMOA, 47 sociétés cotées).
 Phase d'amorçage. Le risque données a été levé (spike `spike-data/`). Le spike prédictions
 (`spike-ml/`) valide la faisabilité ML avant d'écrire la Phase 2.
 
+- **Cahier des charges** : [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md) — v1.1 (Kafka retiré, 3 sources de données)
+- **Plan commercial** : [`PLAN_COMMERCIAL.md`](PLAN_COMMERCIAL.md)
 - **Décisions structurantes** : [`DECISIONS.md`](DECISIONS.md)
-- **Cahier des charges** : v1.1 (OneDrive) — Kafka retiré, architecture 3 sources de données
 - **Spike données** : [`spike-data/`](spike-data/) — extracteur BOC validé (1033/1033)
 - **Spike prédictions** : [`spike-ml/`](spike-ml/) — notebook Colab/Kaggle
 
