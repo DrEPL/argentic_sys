@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from .boc import BOCUnavailableError, fetch_boc, ingest_actions, parse_actions
 from .models import StockQuote
+from .storage import MongoStore, ObjectStore
 from .validation import Anomaly, check_coherence
 
 __all__ = [
     "Anomaly",
     "BOCUnavailableError",
+    "MongoStore",
+    "ObjectStore",
     "StockQuote",
     "check_coherence",
     "fetch_boc",

@@ -7,7 +7,8 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from .boc import BOCUnavailableError, ingest_actions
+from .boc import BOCUnavailableError, fetch_boc, parse_actions
+from .storage import MongoStore, ObjectStore
 from .validation import check_coherence
 
 _CSV_HEADER = [
@@ -36,13 +37,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--date", required=True, type=_parse_date, help="Séance AAAA-MM-JJ")
     parser.add_argument("--out", type=Path, help="Fichier CSV de sortie (optionnel)")
+    parser.add_argument(
+        "--store",
+        action="store_true",
+        help="Ranger dans MongoDB (cotations) et MinIO (PDF brut)",
+    )
     args = parser.parse_args(argv)
 
     try:
-        quotes = ingest_actions(args.date)
+        pdf_bytes = fetch_boc(args.date)
     except BOCUnavailableError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 1
+    quotes = parse_actions(pdf_bytes, args.date)
 
     anomalies = check_coherence(quotes)
     print(f"{len(quotes)} cotations extraites pour {args.date.isoformat()}.")
@@ -71,6 +78,20 @@ def main(argv: list[str] | None = None) -> int:
                     ]
                 )
         print(f"-> {args.out}")
+
+    if args.store:
+        obj = ObjectStore()
+        key = obj.save_boc(args.date, pdf_bytes)
+        source = {"bucket": obj.bucket, "key": key, "uri": obj.uri(key)}
+        mongo = MongoStore()
+        counts = mongo.save_quotes(quotes, source=source)
+        total = mongo.count()
+        mongo.close()
+        print(
+            f"MongoDB : {counts['inserted']} insérée(s), {counts['updated']} mise(s) à jour "
+            f"(total collection : {total})."
+        )
+        print(f"MinIO   : {source['uri']}")
     return 0
 
 
