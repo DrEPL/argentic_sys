@@ -11,6 +11,8 @@ dependencies = [
     "pdfplumber>=0.11",
     "requests>=2.31",
     "pydantic>=2.6",
+    "pymongo>=4.6",
+    "minio>=7.2",
 ]
 
 [project.optional-dependencies]
