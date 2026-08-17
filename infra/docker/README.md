@@ -9,6 +9,13 @@ Le `docker-compose.yml` (à la **racine** du dépôt) lance la couche « Mémoir
 | **mongodb** | `mongo:7` | Données de marché (CDC §4.4) | 27017 |
 | **redis** | `redis:7-alpine` | Cache + pub/sub temps réel | 6379 |
 | **qdrant** | `qdrant/qdrant` | Base vectorielle (RAG, Phase 3) | 6333 / 6334 |
+| **minio** | `minio/minio` | Stockage objet S3 (PDF bruts, exports, artefacts ML) | 9000 (API) / 9001 (console) |
+| **mongo-express** | `mongo-express:1.0.2` | Client web MongoDB | 8081 |
+
+### Interfaces web (dans le navigateur)
+
+- **MongoDB (mongo-express)** : http://localhost:8081
+- **MinIO (console)** : http://localhost:9001 — identifiants par défaut `minioadmin` / `minioadmin`
 
 ### Démarrer
 
