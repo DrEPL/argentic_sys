@@ -1,0 +1,147 @@
+"""Téléchargement et parsing du Bulletin Officiel de la Cote (BOC) de la BRVM.
+
+Le BOC utilise l'espace à la fois comme séparateur de milliers (« 15 930 ») et de
+colonnes ; le parsing textuel est donc ambigu et produit des valeurs fausses
+silencieusement. On segmente les colonnes sur les **coordonnées x** des mots.
+Respecte le Crawl-delay de robots.txt. (Voir DECISIONS.md.)
+"""
+from __future__ import annotations
+
+import io
+import re
+import time
+from datetime import date as Date
+from pathlib import Path
+
+import pdfplumber
+import requests
+from pydantic import ValidationError
+
+from .config import (
+    BOC_SUFFIXES,
+    BOC_URL_TEMPLATE,
+    COLUMN_GAP_PT,
+    CRAWL_DELAY_SECONDS,
+    DEFAULT_CACHE_DIR,
+    HTTP_HEADERS,
+    HTTP_TIMEOUT_SECONDS,
+)
+from .models import StockQuote
+
+_TICKER_RE = re.compile(r"^[A-Z]{2,6}$")
+_FIELD_NAMES = (
+    "cours_precedent",
+    "ouverture",
+    "cloture",
+    "variation_jour_pct",
+    "volume",
+    "valeur_transigee",
+    "cours_reference",
+    "variation_annee_pct",
+)
+
+
+class BOCUnavailableError(RuntimeError):
+    """Aucun BOC trouvé pour la date demandée."""
+
+
+def _to_float(raw: str) -> float | None:
+    """Convertit un nombre au format BOC (« 15 930 » / « 0,44 % ») en float."""
+    cleaned = raw.replace("%", "").replace(" ", "").replace("\xa0", "").replace(",", ".")
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def fetch_boc(
+    day: Date,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    session: requests.Session | None = None,
+) -> bytes:
+    """Récupère le PDF du BOC d'une séance. Cache disque ; respecte le crawl-delay."""
+    stamp = f"{day:%Y%m%d}"
+    cached = cache_dir / f"{stamp}.pdf"
+    if cached.exists():
+        return cached.read_bytes()
+
+    sess = session or requests.Session()
+    for suffix in BOC_SUFFIXES:
+        url = BOC_URL_TEMPLATE.format(date=stamp, suffix=suffix)
+        try:
+            resp = sess.get(url, headers=HTTP_HEADERS, timeout=HTTP_TIMEOUT_SECONDS)
+        except requests.RequestException:
+            time.sleep(CRAWL_DELAY_SECONDS)
+            continue
+        time.sleep(CRAWL_DELAY_SECONDS)
+        if resp.status_code == 200 and resp.content[:4] == b"%PDF":
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(resp.content)
+            return resp.content
+    raise BOCUnavailableError(f"Aucun BOC pour {day.isoformat()}")
+
+
+def _group_cells(words: list[dict]) -> list[str]:
+    """Regroupe les mots d'une ligne en cellules selon l'écart horizontal."""
+    cells: list[str] = []
+    current: list[str] = []
+    prev_x1: float | None = None
+    for word in words:
+        if prev_x1 is not None and (word["x0"] - prev_x1) > COLUMN_GAP_PT:
+            cells.append(" ".join(current))
+            current = []
+        current.append(word["text"])
+        prev_x1 = word["x1"]
+    if current:
+        cells.append(" ".join(current))
+    return cells
+
+
+def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
+    """Transforme une ligne de cellules en cotation, ou None si ce n'en est pas une."""
+    if len(cells) < 10 or not _TICKER_RE.match(cells[0]):
+        return None
+    values = [c for c in cells[2:] if c.strip() != "%"]
+    nums = [_to_float(v) for v in values[:8]]
+    if len(nums) < 8 or any(n is None for n in nums):
+        return None
+    f = [n for n in nums if n is not None]
+    try:
+        return StockQuote(
+            date=day,
+            ticker=cells[0],
+            nom=cells[1],
+            cours_precedent=f[0],
+            ouverture=f[1],
+            cloture=f[2],
+            variation_jour_pct=f[3],
+            volume=f[4],
+            valeur_transigee=f[5],
+            cours_reference=f[6],
+            variation_annee_pct=f[7],
+        )
+    except ValidationError:
+        return None
+
+
+def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
+    """Extrait les cotations actions d'un BOC (déduplique par ticker)."""
+    quotes: list[StockQuote] = []
+    seen: set[str] = set()
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        for page in pdf.pages:
+            lines: dict[int, list[dict]] = {}
+            for word in page.extract_words():
+                lines.setdefault(round(word["top"] / 3), []).append(word)
+            for key in sorted(lines):
+                row = sorted(lines[key], key=lambda w: w["x0"])
+                quote = _parse_row(_group_cells(row), day)
+                if quote is not None and quote.ticker not in seen:
+                    seen.add(quote.ticker)
+                    quotes.append(quote)
+    return quotes
+
+
+def ingest_actions(day: Date, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[StockQuote]:
+    """Télécharge puis parse les cotations actions d'une séance."""
+    return parse_actions(fetch_boc(day, cache_dir=cache_dir), day)
