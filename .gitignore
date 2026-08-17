@@ -12,8 +12,12 @@ venv/
 spike-data/out/pdf_cache/
 spike-data/out/*.pdf
 
+# Données ingérées (cache BOC + sorties CSV) — régénérables
+/data/
+
 # Jupyter / notebooks
 .ipynb_checkpoints/
+.pytest_cache/
 
 # Node / frontend (à venir)
 node_modules/
