@@ -1,0 +1,54 @@
+# BRVM·AI — environnement de développement local (couche L3 « Mémoire » du CDC §4.1).
+# Lancer :  docker compose up -d        Arrêter :  docker compose down
+# Ports/URLs paramétrables via .env (copier .env.example -> .env).
+# NB v1.1 : pas de Kafka (voir DECISIONS.md) — batch quotidien + Redis pub/sub.
+
+name: brvm-ai
+
+services:
+  # Base documentaire — données de marché (CDC §4.4 : market_data, instruments, ...).
+  mongodb:
+    image: mongo:7
+    container_name: brvm-mongodb
+    restart: unless-stopped
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Cache + pub/sub temps réel léger (remplace le rôle du message broker retiré).
+  redis:
+    image: redis:7-alpine
+    container_name: brvm-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Base vectorielle pour le RAG du conseiller (utilisée à partir de la Phase 3).
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: brvm-qdrant
+    restart: unless-stopped
+    ports:
+      - "${QDRANT_HTTP_PORT:-6333}:6333"
+      - "${QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+volumes:
+  mongo_data:
+  redis_data:
+  qdrant_data:

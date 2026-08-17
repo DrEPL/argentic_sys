@@ -1,0 +1,8 @@
+tests/
+data/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+*.pyc
+Dockerfile
+.dockerignore
