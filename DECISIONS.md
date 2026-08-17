@@ -27,6 +27,9 @@ collections = deux usages clairs.
 - Sur la période de recouvrement (2018→présent), les deux coexistent : à arbitrer plus tard
   si un besoin de série unique émerge (précédence BOC).
 - Clé (ticker, date) unique par collection ; ré-ingestion idempotente.
+- Le nom de société n'est PAS répété sur chaque barre : il vit dans un référentiel
+  `instruments` (ticker → nom, enrichi plus tard : secteur, pays, flottant), à joindre au
+  besoin. Garde `ohlcv_daily` léger.
 
 **Décideurs** : Tech Lead.
 
