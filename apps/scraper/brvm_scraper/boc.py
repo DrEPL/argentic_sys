@@ -125,7 +125,12 @@ def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
 
 
 def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
-    """Extrait les cotations actions d'un BOC (déduplique par ticker)."""
+    """Extrait les cotations actions d'un BOC (déduplique par ticker).
+
+    Les cotations actions sont contiguës en début de BOC (pages ~2-3). Dès qu'une page
+    n'apporte plus de cotation après en avoir trouvé, on s'arrête : inutile de parser les
+    ~15 pages suivantes (obligations, annexes). Gain de vitesse ~4x.
+    """
     quotes: list[StockQuote] = []
     seen: set[str] = set()
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
@@ -133,12 +138,16 @@ def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
             lines: dict[int, list[dict]] = {}
             for word in page.extract_words():
                 lines.setdefault(round(word["top"] / 3), []).append(word)
+            new_on_page = 0
             for key in sorted(lines):
                 row = sorted(lines[key], key=lambda w: w["x0"])
                 quote = _parse_row(_group_cells(row), day)
                 if quote is not None and quote.ticker not in seen:
                     seen.add(quote.ticker)
                     quotes.append(quote)
+                    new_on_page += 1
+            if quotes and new_on_page == 0:
+                break
     return quotes
 
 
