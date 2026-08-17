@@ -23,6 +23,9 @@ spike-data/out/*.pdf
 node_modules/
 .next/
 
+# Variables d'environnement (config/secrets locaux) — garder .env.example
+.env
+
 # OS
 Thumbs.db
 .DS_Store
