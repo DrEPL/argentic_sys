@@ -30,6 +30,9 @@ python -m brvm_scraper --date 2026-07-16 --out data/quotes_20260716.csv
 
 # ... et ranger dans MongoDB + MinIO (nécessite : docker compose up -d)
 python -m brvm_scraper --date 2026-07-16 --store
+
+# lien HTTP temporaire (1 h) vers le PDF brut — à générer à la demande, jamais stocké
+python -m brvm_scraper --date 2026-07-16 --link
 ```
 
 En Python :

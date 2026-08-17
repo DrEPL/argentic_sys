@@ -95,3 +95,13 @@ def test_minio_save_and_exists() -> None:
     assert key in found
 
     store._client.remove_object("brvm-raw-test", key)
+
+
+@needs_minio
+def test_minio_presigned_url() -> None:
+    store = ObjectStore(bucket="brvm-raw-test")
+    key = store.save_boc(date(2000, 1, 3), b"%PDF-1.4 test")
+    url = store.presigned_url(key)
+    assert url.startswith("http")
+    assert "brvm-raw-test" in url and "boc/20000103.pdf" in url
+    store._client.remove_object("brvm-raw-test", key)

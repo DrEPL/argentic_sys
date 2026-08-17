@@ -42,6 +42,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Ranger dans MongoDB (cotations) et MinIO (PDF brut)",
     )
+    parser.add_argument(
+        "--link",
+        action="store_true",
+        help="Afficher un lien HTTP temporaire (1 h) vers le PDF du BOC dans MinIO",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -92,6 +97,10 @@ def main(argv: list[str] | None = None) -> int:
             f"(total collection : {total})."
         )
         print(f"MinIO   : {source['uri']}")
+
+    if args.link:
+        url = ObjectStore().presigned_url(f"boc/{args.date:%Y%m%d}.pdf")
+        print(f"Lien temporaire (1 h) : {url}")
     return 0
 
 
