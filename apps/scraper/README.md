@@ -13,6 +13,7 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Cache disque + respect du `Crawl-delay: 10` de robots.txt.
 - ✅ Rangement dans **MongoDB** (collection `market_data`, upsert idempotent) et **MinIO** (PDF bruts).
 - ✅ Backfill historique OHLCV 1998→présent (dépôt public) dans `ohlcv_daily` — ~157 k barres, 47 titres.
+- ✅ Référentiel `instruments` (ticker → nom) + backfill des bulletins BOC (2018→présent) dans `market_data`.
 - ⏳ À venir : obligations, indices, fiches sociétés (flottant).
 
 ## Installation
@@ -38,6 +39,12 @@ python -m brvm_scraper --date 2026-07-16 --link
 # Backfill de tout l'historique OHLCV (1998->présent) dans la collection ohlcv_daily
 python -m brvm_scraper.backfill                 # les 47 titres
 python -m brvm_scraper.backfill --limit 3       # test rapide (3 titres)
+
+# Référentiel des sociétés (ticker -> nom) depuis market_data
+python -m brvm_scraper.instruments
+
+# Backfill des bulletins BOC riches (2018->présent) dans market_data — ~5-6h en complet
+python -m brvm_scraper.boc_backfill --from 2026-06-22 --to 2026-07-21
 ```
 
 En Python :
@@ -72,11 +79,14 @@ brvm_scraper/
   validation.py   détection d'anomalies (cohérence)
   storage.py      MongoStore (cotations + barres) + ObjectStore (fichiers -> MinIO)
   backfill.py     backfill GitHub 1998->présent -> ohlcv_daily (+ CSV bruts MinIO)
+  boc_backfill.py backfill des bulletins BOC (2018->présent) -> market_data
+  instruments.py  référentiel ticker -> nom (collection instruments)
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
 
-Deux collections MongoDB : `market_data` (bulletin BOC quotidien) et `ohlcv_daily`
-(série OHLCV historique). Voir DECISIONS.md.
+Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlcv_daily`
+(série OHLCV historique 1998->présent) et `instruments` (référentiel ticker -> nom).
+Voir DECISIONS.md.
 ```
 
 _NB v1.1 : pas de Kafka (voir DECISIONS.md). Ingestion en batch quotidien (cron/Celery beat)._
