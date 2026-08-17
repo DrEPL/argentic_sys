@@ -5,6 +5,33 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-08-03 — Historique OHLCV dans une collection dédiée `ohlcv_daily`
+
+**Décision** : le backfill historique (dépôt public `brvm-data-public`, 1998→présent) est
+stocké dans une collection MongoDB **`ohlcv_daily`**, distincte de `market_data` (bulletin
+BOC quotidien). Modèle `DailyBar` (open/high/low/close/volume). Chaque barre porte la
+référence de lignage vers le CSV source archivé dans MinIO (`github/{TICKER}.daily.csv`).
+
+**Raison** : les deux sources ont des formes et des rôles différents :
+- `market_data` (BOC) : bulletin officiel du jour — riche (valeur transigée, variation,
+  cours de référence), fait foi, mais sans plus-haut / plus-bas.
+- `ohlcv_daily` (GitHub) : série temporelle longue pour l'analyse — vrai OHLCV, mais sans
+  valeur transigée. Fiabilité H/L : réelle depuis ~2014, synthétique avant.
+
+Les mélanger dans une seule collection produirait des documents hétérogènes. Deux
+collections = deux usages clairs.
+
+**Conséquences** :
+- L'analyse (Safety Score, volatilité, rendements) s'appuie sur `ohlcv_daily` (profondeur
+  1998→présent) ; `market_data` reste la référence du bulletin quotidien.
+- Sur la période de recouvrement (2018→présent), les deux coexistent : à arbitrer plus tard
+  si un besoin de série unique émerge (précédence BOC).
+- Clé (ticker, date) unique par collection ; ré-ingestion idempotente.
+
+**Décideurs** : Tech Lead.
+
+---
+
 ## 2026-07-21 — Retrait de Kafka en v1
 
 **Décision** : Apache Kafka est retiré du périmètre v1. La communication entre ingestion

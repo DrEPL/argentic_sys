@@ -18,7 +18,7 @@ from .config import (
     MONGO_DB,
     MONGO_URI,
 )
-from .models import StockQuote
+from .models import DailyBar, StockQuote
 
 
 class MongoStore:
@@ -57,6 +57,22 @@ class MongoStore:
         result = self.collection.bulk_write(ops, ordered=False)
         return {"inserted": result.upserted_count, "updated": result.modified_count}
 
+    def save_bars(self, bars: list[DailyBar], source: dict | None = None) -> dict[str, int]:
+        """Upsert des barres OHLCV (backfill historique). Retourne {inserted, updated}."""
+        if not bars:
+            return {"inserted": 0, "updated": 0}
+        ops: list[UpdateOne] = []
+        for bar in bars:
+            doc = bar.model_dump()
+            doc["date"] = datetime(bar.date.year, bar.date.month, bar.date.day)
+            if source is not None:
+                doc["source"] = source
+            ops.append(
+                UpdateOne({"ticker": bar.ticker, "date": doc["date"]}, {"$set": doc}, upsert=True)
+            )
+        result = self.collection.bulk_write(ops, ordered=False)
+        return {"inserted": result.upserted_count, "updated": result.modified_count}
+
     def count(self) -> int:
         """Nombre total de cotations stockées."""
         return self.collection.count_documents({})
@@ -81,21 +97,26 @@ class ObjectStore:
         if not self._client.bucket_exists(bucket):
             self._client.make_bucket(bucket)
 
-    def save_boc(self, day: Date, pdf_bytes: bytes) -> str:
-        """Stocke le PDF du BOC sous la clé ``boc/AAAAMMJJ.pdf``. Retourne la clé."""
-        key = f"boc/{day:%Y%m%d}.pdf"
+    def save_object(
+        self, key: str, data: bytes, content_type: str = "application/octet-stream"
+    ) -> str:
+        """Stocke des octets sous ``key``. Retourne la clé."""
         self._client.put_object(
-            self.bucket,
-            key,
-            io.BytesIO(pdf_bytes),
-            length=len(pdf_bytes),
-            content_type="application/pdf",
+            self.bucket, key, io.BytesIO(data), length=len(data), content_type=content_type
         )
         return key
+
+    def save_boc(self, day: Date, pdf_bytes: bytes) -> str:
+        """Stocke le PDF du BOC sous ``boc/AAAAMMJJ.pdf``. Retourne la clé."""
+        return self.save_object(f"boc/{day:%Y%m%d}.pdf", pdf_bytes, "application/pdf")
 
     def uri(self, key: str) -> str:
         """Référence stable de l'objet (``s3://bucket/clé``), portable entre environnements."""
         return f"s3://{self.bucket}/{key}"
+
+    def source(self, key: str) -> dict:
+        """Référence de lignage {bucket, key, uri} à stocker avec les données parsées."""
+        return {"bucket": self.bucket, "key": key, "uri": self.uri(key)}
 
     def presigned_url(self, key: str, expires: timedelta = timedelta(hours=1)) -> str:
         """Lien HTTP temporaire pour ouvrir/télécharger l'objet (expire après ``expires``).

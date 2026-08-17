@@ -34,3 +34,24 @@ class StockQuote(BaseModel):
     def variation_recalculee_pct(self) -> float:
         """Variation jour recalculée depuis les cours bruts (clôture / cours précédent)."""
         return (self.cloture / self.cours_precedent - 1) * 100
+
+
+class DailyBar(BaseModel):
+    """Barre OHLCV journalière — série temporelle d'analyse (backfill historique).
+
+    Distincte de StockQuote (bulletin BOC) : pas de valeur transigée ni de variation,
+    mais un vrai plus-haut / plus-bas (fiable à partir de ~2014, voir DECISIONS.md).
+    """
+
+    date: Date
+    ticker: str = Field(min_length=2, max_length=6)
+    open: float = Field(gt=0)
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+    close: float = Field(gt=0)
+    volume: float = Field(ge=0)
+
+    @field_validator("ticker")
+    @classmethod
+    def _normalise_ticker(cls, value: str) -> str:
+        return value.strip().upper()
