@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.store:
         obj = ObjectStore()
         key = obj.save_boc(args.date, pdf_bytes)
-        source = {"bucket": obj.bucket, "key": key, "uri": obj.uri(key)}
+        source = obj.source(key)
         mongo = MongoStore()
         counts = mongo.save_quotes(quotes, source=source)
         total = mongo.count()

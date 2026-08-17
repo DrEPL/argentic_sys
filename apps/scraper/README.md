@@ -12,7 +12,8 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Contrôle de cohérence (variation publiée vs recalculée) — F01-04.
 - ✅ Cache disque + respect du `Crawl-delay: 10` de robots.txt.
 - ✅ Rangement dans **MongoDB** (collection `market_data`, upsert idempotent) et **MinIO** (PDF bruts).
-- ⏳ À venir : backfill multi-séances, obligations, indices, fiches sociétés (flottant).
+- ✅ Backfill historique OHLCV 1998→présent (dépôt public) dans `ohlcv_daily` — ~157 k barres, 47 titres.
+- ⏳ À venir : obligations, indices, fiches sociétés (flottant).
 
 ## Installation
 
@@ -33,6 +34,10 @@ python -m brvm_scraper --date 2026-07-16 --store
 
 # lien HTTP temporaire (1 h) vers le PDF brut — à générer à la demande, jamais stocké
 python -m brvm_scraper --date 2026-07-16 --link
+
+# Backfill de tout l'historique OHLCV (1998->présent) dans la collection ohlcv_daily
+python -m brvm_scraper.backfill                 # les 47 titres
+python -m brvm_scraper.backfill --limit 3       # test rapide (3 titres)
 ```
 
 En Python :
@@ -62,12 +67,16 @@ ne tournent pas.
 ```
 brvm_scraper/
   config.py       constantes (URL BOC, crawl-delay, connexions Mongo/MinIO)
-  models.py       StockQuote (Pydantic) — champs bruts uniquement
+  models.py       StockQuote (bulletin BOC) + DailyBar (OHLCV historique)
   boc.py          téléchargement + parsing par coordonnées
   validation.py   détection d'anomalies (cohérence)
-  storage.py      MongoStore (cotations) + ObjectStore (PDF -> MinIO)
-  __main__.py     CLI d'ingestion (--store)
+  storage.py      MongoStore (cotations + barres) + ObjectStore (fichiers -> MinIO)
+  backfill.py     backfill GitHub 1998->présent -> ohlcv_daily (+ CSV bruts MinIO)
+  __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
+
+Deux collections MongoDB : `market_data` (bulletin BOC quotidien) et `ohlcv_daily`
+(série OHLCV historique). Voir DECISIONS.md.
 ```
 
 _NB v1.1 : pas de Kafka (voir DECISIONS.md). Ingestion en batch quotidien (cron/Celery beat)._
