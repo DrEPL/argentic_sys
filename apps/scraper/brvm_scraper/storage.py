@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import io
 from datetime import date as Date
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from minio import Minio
 from pymongo import ASCENDING, MongoClient, UpdateOne
@@ -96,3 +96,11 @@ class ObjectStore:
     def uri(self, key: str) -> str:
         """Référence stable de l'objet (``s3://bucket/clé``), portable entre environnements."""
         return f"s3://{self.bucket}/{key}"
+
+    def presigned_url(self, key: str, expires: timedelta = timedelta(hours=1)) -> str:
+        """Lien HTTP temporaire pour ouvrir/télécharger l'objet (expire après ``expires``).
+
+        À générer À LA DEMANDE (jamais stocker : le lien expire). Usage : bouton
+        « voir le bulletin source » côté dashboard/API.
+        """
+        return self._client.presigned_get_object(self.bucket, key, expires=expires)
