@@ -36,6 +36,26 @@ class StockQuote(BaseModel):
         return (self.cloture / self.cours_precedent - 1) * 100
 
 
+class Bond(BaseModel):
+    """Fiche obligataire d'une séance (Bulletin Officiel de la Cote, pages obligations).
+
+    Le taux de coupon et l'année d'échéance sont extraits du titre
+    (« ETAT DU MALI 6,20 % 2022-2029 »). Le rating (Bloomfield/WARA) n'est pas dans le BOC ;
+    la duration se calcule ensuite depuis ces champs (voir DECISIONS.md).
+    """
+
+    date: Date
+    code: str
+    titre: str
+    type: str | None = None  # souveraine / classique / entreprise / fctc
+    taux_coupon_pct: float | None = None
+    maturite: int | None = None  # année d'échéance
+    valeur_nominale: float | None = None
+    periode: str | None = None  # A (annuel) / S (semestriel) / T (trimestriel)
+    prochain_coupon: str | None = None  # date brute (ex. « 9-déc.-26 »)
+    amortissement: str | None = None  # AC / ACD
+
+
 class DailyBar(BaseModel):
     """Barre OHLCV journalière — série temporelle d'analyse (backfill historique).
 
