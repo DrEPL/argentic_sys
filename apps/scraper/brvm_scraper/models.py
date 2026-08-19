@@ -44,7 +44,7 @@ class DailyBar(BaseModel):
     """
 
     date: Date
-    ticker: str = Field(min_length=2, max_length=6)
+    ticker: str = Field(min_length=2, max_length=10)  # actions (2-6) ou indices (ex. BRVM-TEL)
     open: float = Field(gt=0)
     high: float = Field(gt=0)
     low: float = Field(gt=0)

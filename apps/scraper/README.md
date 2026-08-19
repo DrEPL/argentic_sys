@@ -15,7 +15,8 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Backfill historique OHLCV 1998→présent (dépôt public) dans `ohlcv_daily` — ~157 k barres, 47 titres.
 - ✅ Référentiel `instruments` (ticker → nom) enrichi du **flottant / nb d'actions / secteur** via les fiches sociétés BRVM (28/47 titres — parsing à affiner sur les pages à structure variable).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
-- ⏳ À venir : obligations, indices ; compléter le flottant (~19 fiches restantes).
+- ✅ Backfill des **indices** BRVM (Composite, BRVM-30, sectoriels) dans `indices_daily` — 18 indices, ~50 k points.
+- ⏳ À venir : obligations ; compléter le flottant (~19 fiches restantes).
 
 ## Installation
 
@@ -49,6 +50,9 @@ python -m brvm_scraper.boc_backfill --from 2026-06-22 --to 2026-07-21
 
 # Enrichir instruments avec le flottant/actions depuis les fiches sociétés BRVM (~10 min)
 python -m brvm_scraper.fiches
+
+# Backfill des indices BRVM (Composite, BRVM-30, sectoriels) dans indices_daily
+python -m brvm_scraper.indices
 ```
 
 En Python :
@@ -86,6 +90,7 @@ brvm_scraper/
   boc_backfill.py backfill des bulletins BOC (2018->présent) -> market_data
   instruments.py  référentiel ticker -> nom (collection instruments)
   fiches.py       enrichit instruments (flottant, actions, secteur) via les fiches BRVM
+  indices.py      backfill des indices BRVM -> indices_daily (marché de référence pour le beta)
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
 
