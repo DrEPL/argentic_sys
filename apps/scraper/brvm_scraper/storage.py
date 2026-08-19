@@ -18,7 +18,7 @@ from .config import (
     MONGO_DB,
     MONGO_URI,
 )
-from .models import DailyBar, StockQuote
+from .models import Bond, DailyBar, StockQuote
 
 
 class MongoStore:
@@ -32,10 +32,11 @@ class MongoStore:
         uri: str = MONGO_URI,
         db_name: str = MONGO_DB,
         collection: str = MONGO_COLLECTION_MARKET,
+        key_fields: tuple[str, ...] = ("ticker", "date"),
     ) -> None:
         self._client: MongoClient = MongoClient(uri)
         self.collection = self._client[db_name][collection]
-        self.collection.create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
+        self.collection.create_index([(f, ASCENDING) for f in key_fields], unique=True)
 
     def save_quotes(self, quotes: list[StockQuote], source: dict | None = None) -> dict[str, int]:
         """Upsert des cotations. Retourne {inserted, updated}.
@@ -73,8 +74,24 @@ class MongoStore:
         result = self.collection.bulk_write(ops, ordered=False)
         return {"inserted": result.upserted_count, "updated": result.modified_count}
 
+    def save_bonds(self, bonds: list[Bond], source: dict | None = None) -> dict[str, int]:
+        """Upsert des fiches obligataires (clé code+date). Retourne {inserted, updated}."""
+        if not bonds:
+            return {"inserted": 0, "updated": 0}
+        ops: list[UpdateOne] = []
+        for bond in bonds:
+            doc = bond.model_dump()
+            doc["date"] = datetime(bond.date.year, bond.date.month, bond.date.day)
+            if source is not None:
+                doc["source"] = source
+            ops.append(
+                UpdateOne({"code": bond.code, "date": doc["date"]}, {"$set": doc}, upsert=True)
+            )
+        result = self.collection.bulk_write(ops, ordered=False)
+        return {"inserted": result.upserted_count, "updated": result.modified_count}
+
     def count(self) -> int:
-        """Nombre total de cotations stockées."""
+        """Nombre total de documents stockés."""
         return self.collection.count_documents({})
 
     def close(self) -> None:

@@ -16,7 +16,8 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Référentiel `instruments` (ticker → nom) enrichi du **flottant / nb d'actions / secteur** via les fiches sociétés BRVM (28/47 titres — parsing à affiner sur les pages à structure variable).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
 - ✅ Backfill des **indices** BRVM (Composite, BRVM-30, sectoriels) dans `indices_daily` — 18 indices, ~50 k points.
-- ⏳ À venir : obligations ; compléter le flottant (~19 fiches restantes).
+- ✅ **Obligations** (BOC) dans `bonds` : code, taux, échéance, période, prochain coupon, type (souveraine/entreprise/FCTC) — 204/séance.
+- ⏳ À venir : compléter le flottant (~19 fiches) ; rating obligataire (Bloomfield/WARA).
 
 ## Installation
 
@@ -53,6 +54,9 @@ python -m brvm_scraper.fiches
 
 # Backfill des indices BRVM (Composite, BRVM-30, sectoriels) dans indices_daily
 python -m brvm_scraper.indices
+
+# Obligations d'une séance (BOC) dans la collection bonds
+python -m brvm_scraper.bonds --date 2026-07-16
 ```
 
 En Python :
@@ -82,7 +86,7 @@ ne tournent pas.
 ```
 brvm_scraper/
   config.py       constantes (URL BOC, crawl-delay, connexions Mongo/MinIO)
-  models.py       StockQuote (bulletin BOC) + DailyBar (OHLCV historique)
+  models.py       StockQuote + Bond (bulletin BOC) + DailyBar (OHLCV historique)
   boc.py          téléchargement + parsing par coordonnées
   validation.py   détection d'anomalies (cohérence)
   storage.py      MongoStore (cotations + barres) + ObjectStore (fichiers -> MinIO)
@@ -91,6 +95,7 @@ brvm_scraper/
   instruments.py  référentiel ticker -> nom (collection instruments)
   fiches.py       enrichit instruments (flottant, actions, secteur) via les fiches BRVM
   indices.py      backfill des indices BRVM -> indices_daily (marché de référence pour le beta)
+  bonds.py        ingestion des obligations (BOC) -> collection bonds
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
 
