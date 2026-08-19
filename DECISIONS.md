@@ -5,6 +5,30 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-08-19 — Safety Score v0 : approximations assumées
+
+**Décision** : le Safety Score v0 (Risk Manager, `apps/agents`) est calculé sur 6 métriques
+depuis `ohlcv_daily` + `indices_daily`, avec des approximations documentées plutôt que
+d'attendre toutes les données idéales.
+
+**Approximations** :
+- **Liquidité** : valeur échangée médiane (volume × cours) au lieu de « volume / flottant »
+  (§2.2.3) — le flottant n'est disponible que pour 31/47 titres.
+- **Beta** : contre le BRVM Composite (BRVMC), pas le BRVM-30 (profondeur 1998 vs 2023).
+- **Sentiment** (5 % au CDC) : différé (Agent Sentiment non construit) → pondérations
+  renormalisées sur les 6 métriques.
+- **Score transverse** (rang percentile) : le Safety Score est relatif au marché, pas absolu.
+
+**Conséquences** :
+- Un vrai score exploitable tout de suite (banques en tête, petits industriels en bas —
+  cohérent avec l'intuition marché).
+- À affiner : liquidité flottant-based quand les 47 flottants seront complets ; beta BRVM-30
+  quand l'historique le permettra ; brancher le sentiment. Stocké dans `risk_scores`.
+
+**Décideurs** : Tech Lead.
+
+---
+
 ## 2026-08-03 — Historique OHLCV dans une collection dédiée `ohlcv_daily`
 
 **Décision** : le backfill historique (dépôt public `brvm-data-public`, 1998→présent) est
