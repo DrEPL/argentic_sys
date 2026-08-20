@@ -57,3 +57,38 @@ def test_indices() -> None:
     resp = client.get("/indices")
     assert resp.status_code == 200
     assert "BRVMC" in {i["code"] for i in resp.json()}
+
+
+def test_stock_scores() -> None:
+    resp = client.get("/stocks/SNTS/scores")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) >= 1
+    assert "safety_score" in body[0] and "date" in body[0]
+
+
+def test_bond_detail() -> None:
+    codes = [b["code"] for b in client.get("/bonds").json()]
+    assert codes
+    resp = client.get(f"/bonds/{codes[0]}")
+    assert resp.status_code == 200
+    assert resp.json()["code"] == codes[0]
+
+
+def test_bonds_filtre_type() -> None:
+    resp = client.get("/bonds", params={"type": "souveraine"})
+    assert resp.status_code == 200
+    assert all(b["type"] == "souveraine" for b in resp.json())
+
+
+def test_index_history() -> None:
+    resp = client.get("/indices/BRVMC/history", params={"days": 30})
+    assert resp.status_code == 200
+    assert len(resp.json()) > 0
+
+
+def test_market() -> None:
+    resp = client.get("/market")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["indices"] and "hausses" in data and "baisses" in data

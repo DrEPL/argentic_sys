@@ -2,9 +2,15 @@
 
 Socle de lecture (CDC §4.1, couche L4). Auth/WebSocket/rate-limiting (§3.3) : phases
 ultérieures. Documentation interactive auto-générée sur ``/docs``.
+
+Les collections sont stockées par jour ; les endpoints « instantanés » (`/stocks`,
+`/bonds`, `/market`) acceptent `?date=AAAA-MM-JJ` et renvoient l'état de la séance la plus
+récente à cette date (ou la plus récente disponible si le paramètre est omis).
 """
 from __future__ import annotations
 
+from datetime import date as Date
+from datetime import datetime
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -12,7 +18,17 @@ from pymongo import DESCENDING
 from pymongo.database import Database
 
 from .db import get_db
-from .models import BondItem, IndexItem, OhlcvBar, StockDetail, StockSummary
+from .models import (
+    BondDetail,
+    BondItem,
+    IndexItem,
+    MarketSummary,
+    MoverItem,
+    OhlcvBar,
+    ScorePoint,
+    StockDetail,
+    StockSummary,
+)
 
 app = FastAPI(
     title="BRVM·AI API",
@@ -23,12 +39,21 @@ app = FastAPI(
 _METRIC_KEYS = ("volatilite", "sharpe", "var95", "max_drawdown", "liquidite", "beta")
 
 
-def _latest_scores(db: Database) -> dict[str, dict]:
-    """Dernier lot de Safety Scores (date de calcul la plus récente)."""
-    last = db["risk_scores"].find_one({}, sort=[("date", DESCENDING)])
-    if not last:
+def _as_of(db: Database, collection: str, requested: Date | None) -> Any | None:
+    """Date effective : la plus récente <= `requested` (ou la plus récente si None)."""
+    query: dict[str, Any] = {}
+    if requested is not None:
+        end = datetime(requested.year, requested.month, requested.day, 23, 59, 59)
+        query = {"date": {"$lte": end}}
+    doc = db[collection].find_one(query, sort=[("date", DESCENDING)])
+    return doc["date"] if doc else None
+
+
+def _scores_as_of(db: Database, requested: Date | None = None) -> dict[str, dict]:
+    day = _as_of(db, "risk_scores", requested)
+    if day is None:
         return {}
-    return {d["ticker"]: d for d in db["risk_scores"].find({"date": last["date"]}, {"_id": 0})}
+    return {d["ticker"]: d for d in db["risk_scores"].find({"date": day}, {"_id": 0})}
 
 
 def _to_bar(doc: dict) -> OhlcvBar:
@@ -43,6 +68,24 @@ def _to_bar(doc: dict) -> OhlcvBar:
     )
 
 
+def _indices(db: Database) -> list[IndexItem]:
+    items = []
+    for code in db["indices_daily"].distinct("ticker"):
+        last = db["indices_daily"].find_one(
+            {"ticker": code}, {"_id": 0}, sort=[("date", DESCENDING)]
+        )
+        if last:
+            day = last["date"]
+            items.append(
+                IndexItem(
+                    code=code,
+                    close=last.get("close"),
+                    date=day.date() if hasattr(day, "date") else day,
+                )
+            )
+    return sorted(items, key=lambda i: i.code)
+
+
 @app.get("/health")
 def health(db: Database = Depends(get_db)) -> dict[str, Any]:
     """État de l'API et volumétrie des collections."""
@@ -54,9 +97,13 @@ def health(db: Database = Depends(get_db)) -> dict[str, Any]:
 
 
 @app.get("/stocks", response_model=list[StockSummary])
-def list_stocks(db: Database = Depends(get_db)) -> list[StockSummary]:
+def list_stocks(
+    date: Date | None = Query(None, description="État au JJ (défaut : le plus récent)"),
+    secteur: str | None = Query(None, description="Filtre par secteur"),
+    db: Database = Depends(get_db),
+) -> list[StockSummary]:
     """Les actions cotées avec leur Safety Score, classées de la plus sûre à la plus risquée."""
-    scores = _latest_scores(db)
+    scores = _scores_as_of(db, date)
     instruments = {d["ticker"]: d for d in db["instruments"].find({}, {"_id": 0})}
     summaries = [
         StockSummary(
@@ -68,6 +115,8 @@ def list_stocks(db: Database = Depends(get_db)) -> list[StockSummary]:
         )
         for tk in set(scores) | set(instruments)
     ]
+    if secteur:
+        summaries = [s for s in summaries if s.secteur and secteur.upper() in s.secteur.upper()]
     summaries.sort(key=lambda s: (s.safety_score is not None, s.safety_score or 0.0), reverse=True)
     return summaries
 
@@ -81,7 +130,7 @@ def stock_detail(
     """Fiche d'une action : Safety Score, métriques de risque et historique récent."""
     ticker = ticker.upper()
     inst = db["instruments"].find_one({"ticker": ticker}, {"_id": 0}) or {}
-    score = _latest_scores(db).get(ticker, {})
+    score = _scores_as_of(db).get(ticker, {})
     docs = list(
         db["ohlcv_daily"].find({"ticker": ticker}, {"_id": 0}).sort("date", DESCENDING).limit(days)
     )
@@ -117,34 +166,111 @@ def stock_history(
     return [_to_bar(d) for d in reversed(docs)]
 
 
-@app.get("/bonds", response_model=list[BondItem])
-def list_bonds(db: Database = Depends(get_db)) -> list[BondItem]:
-    """Les obligations de la dernière séance disponible."""
-    last = db["bonds"].find_one({}, sort=[("date", DESCENDING)])
-    if not last:
-        return []
-    keys = ("code", "titre", "type", "taux_coupon_pct", "maturite", "prochain_coupon")
-    return [
-        BondItem(**{k: doc.get(k) for k in keys})
-        for doc in db["bonds"].find({"date": last["date"]}, {"_id": 0})
+@app.get("/stocks/{ticker}/scores", response_model=list[ScorePoint])
+def stock_scores(ticker: str, db: Database = Depends(get_db)) -> list[ScorePoint]:
+    """Courbe de sûreté : le Safety Score d'une action au fil des calculs."""
+    docs = (
+        db["risk_scores"]
+        .find({"ticker": ticker.upper()}, {"_id": 0, "date": 1, "safety_score": 1})
+        .sort("date", 1)
+    )
+    points = [
+        ScorePoint(
+            date=d["date"].date() if hasattr(d["date"], "date") else d["date"],
+            safety_score=d["safety_score"],
+        )
+        for d in docs
     ]
+    if not points:
+        raise HTTPException(status_code=404, detail=f"Pas de score pour {ticker.upper()}")
+    return points
+
+
+@app.get("/bonds", response_model=list[BondItem])
+def list_bonds(
+    date: Date | None = Query(None, description="État au JJ (défaut : le plus récent)"),
+    type: str | None = Query(None, description="Filtre : souveraine / entreprise / fctc"),
+    db: Database = Depends(get_db),
+) -> list[BondItem]:
+    """Les obligations de la séance la plus récente (ou à une date donnée)."""
+    day = _as_of(db, "bonds", date)
+    if day is None:
+        return []
+    query: dict[str, Any] = {"date": day}
+    if type:
+        query["type"] = type
+    keys = ("code", "titre", "type", "taux_coupon_pct", "maturite", "prochain_coupon")
+    docs = db["bonds"].find(query, {"_id": 0})
+    return [BondItem(**{k: d.get(k) for k in keys}) for d in docs]
+
+
+@app.get("/bonds/{code}", response_model=BondDetail)
+def bond_detail(code: str, db: Database = Depends(get_db)) -> BondDetail:
+    """Détail d'une obligation (dernière séance disponible)."""
+    doc = db["bonds"].find_one({"code": code.upper()}, {"_id": 0}, sort=[("date", DESCENDING)])
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"Obligation inconnue : {code.upper()}")
+    day = doc.get("date")
+    keys = (
+        "code", "titre", "type", "taux_coupon_pct", "maturite", "prochain_coupon",
+        "valeur_nominale", "periode", "amortissement",
+    )
+    return BondDetail(
+        **{k: doc.get(k) for k in keys},
+        date=day.date() if hasattr(day, "date") else day,
+    )
 
 
 @app.get("/indices", response_model=list[IndexItem])
 def list_indices(db: Database = Depends(get_db)) -> list[IndexItem]:
     """Les indices BRVM avec leur dernier niveau."""
-    items = []
-    for code in db["indices_daily"].distinct("ticker"):
-        last = db["indices_daily"].find_one(
-            {"ticker": code}, {"_id": 0}, sort=[("date", DESCENDING)]
+    return _indices(db)
+
+
+@app.get("/indices/{code}/history", response_model=list[OhlcvBar])
+def index_history(
+    code: str,
+    days: int = Query(365, ge=1, le=10000),
+    db: Database = Depends(get_db),
+) -> list[OhlcvBar]:
+    """Historique d'un indice (des plus anciens aux plus récents)."""
+    docs = list(
+        db["indices_daily"]
+        .find({"ticker": code.upper()}, {"_id": 0})
+        .sort("date", DESCENDING)
+        .limit(days)
+    )
+    if not docs:
+        raise HTTPException(status_code=404, detail=f"Indice inconnu : {code.upper()}")
+    return [_to_bar(d) for d in reversed(docs)]
+
+
+@app.get("/market", response_model=MarketSummary)
+def market(db: Database = Depends(get_db)) -> MarketSummary:
+    """Résumé marché : indices + plus fortes hausses et baisses de la dernière séance."""
+    day = _as_of(db, "market_data", None)
+    names = {d["ticker"]: d.get("nom") for d in db["instruments"].find({}, {"_id": 0})}
+    movers: list[dict] = []
+    if day is not None:
+        movers = sorted(
+            db["market_data"].find(
+                {"date": day}, {"_id": 0, "ticker": 1, "cloture": 1, "variation_jour_pct": 1}
+            ),
+            key=lambda d: d.get("variation_jour_pct") or 0.0,
+            reverse=True,
         )
-        if last:
-            day = last["date"]
-            items.append(
-                IndexItem(
-                    code=code,
-                    close=last.get("close"),
-                    date=day.date() if hasattr(day, "date") else day,
-                )
-            )
-    return sorted(items, key=lambda i: i.code)
+
+    def mv(d: dict) -> MoverItem:
+        return MoverItem(
+            ticker=d["ticker"],
+            nom=names.get(d["ticker"]),
+            close=d.get("cloture"),
+            variation_jour_pct=d.get("variation_jour_pct"),
+        )
+
+    return MarketSummary(
+        date=day.date() if day is not None and hasattr(day, "date") else day,
+        indices=_indices(db),
+        hausses=[mv(d) for d in movers[:5]],
+        baisses=[mv(d) for d in movers[-5:][::-1]],
+    )
