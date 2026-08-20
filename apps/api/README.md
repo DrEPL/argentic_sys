@@ -13,11 +13,18 @@ rate limiting, plans SaaS.
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/health` | État + volumétrie des collections |
-| GET | `/stocks` | Actions + Safety Score, classées (plus sûr → plus risqué) |
-| GET | `/stocks/{ticker}` | Fiche : score, métriques de risque, historique récent |
+| GET | `/stocks?date=&secteur=` | Actions + Safety Score, classées ; filtres date (état au JJ) et secteur |
+| GET | `/stocks/{ticker}?days=N` | Fiche : score, métriques de risque, historique récent |
 | GET | `/stocks/{ticker}/history?days=N` | Historique OHLCV |
-| GET | `/bonds` | Obligations de la dernière séance |
+| GET | `/stocks/{ticker}/scores` | Courbe de sûreté (score au fil des calculs) |
+| GET | `/bonds?date=&type=` | Obligations d'une séance ; filtres date et type (souveraine/entreprise/fctc) |
+| GET | `/bonds/{code}` | Détail d'une obligation |
 | GET | `/indices` | Indices BRVM + dernier niveau |
+| GET | `/indices/{code}/history?days=N` | Historique d'un indice |
+| GET | `/market` | Résumé marché : indices + plus fortes hausses/baisses |
+
+Les endpoints « instantanés » acceptent `?date=AAAA-MM-JJ` et renvoient l'état de la séance
+la plus récente à cette date (les données sont stockées par jour). Sans `date` : le plus récent.
 
 ## Installation & lancement
 

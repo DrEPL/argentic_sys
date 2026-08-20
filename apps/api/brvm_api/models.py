@@ -41,3 +41,29 @@ class IndexItem(BaseModel):
     code: str
     close: float | None = None
     date: Date | None = None
+
+
+class ScorePoint(BaseModel):
+    date: Date
+    safety_score: float
+
+
+class BondDetail(BondItem):
+    valeur_nominale: float | None = None
+    periode: str | None = None
+    amortissement: str | None = None
+    date: Date | None = None
+
+
+class MoverItem(BaseModel):
+    ticker: str
+    nom: str | None = None
+    close: float | None = None
+    variation_jour_pct: float | None = None
+
+
+class MarketSummary(BaseModel):
+    date: Date | None = None
+    indices: list[IndexItem]
+    hausses: list[MoverItem]
+    baisses: list[MoverItem]
