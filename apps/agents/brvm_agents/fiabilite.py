@@ -1,0 +1,73 @@
+"""Score de fiabilité des données par titre, de 0 à 100 (CDC F01-09).
+
+Part de 100 et retire des points, sur les 252 dernières séances de marché (calendrier du BRVM
+Composite). « Fragile » sous 60. La pénalité « dividende non confirmé » du CDC attend la
+collection ``dividends``.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import pandas as pd
+from pymongo import ASCENDING, UpdateOne
+from pymongo.database import Database
+
+from .config import TRADING_DAYS
+
+SEUIL_FRAGILE = 60
+# Pénalités maximales en points (barème proposé, voir DECISIONS.md).
+PENALITES = {
+    "cours_absents": 40,
+    "dernier_cours_ancien": 30,
+    "historique_court": 20,
+    "seances_sans_volume": 25,
+    "cours_figes": 15,
+}
+RETARD_MAX = 10  # séances de retard au-delà desquelles la pénalité est entière
+
+
+def evaluer(df: pd.DataFrame, calendrier: pd.DatetimeIndex) -> dict[str, Any]:
+    """Note un titre à partir de ses barres (close, volume) et du calendrier de marché."""
+    fenetre = calendrier[-TRADING_DAYS:]
+    cotees = fenetre[fenetre >= df.index[0]]  # une introduction récente n'est pas une absence
+    recentes = df[df.index.isin(cotees)]
+    retard = int((calendrier > df.index[-1]).sum())
+    parts = {
+        "cours_absents": 1 - len(recentes) / len(cotees) if len(cotees) else 1.0,
+        "dernier_cours_ancien": min(retard / RETARD_MAX, 1.0),
+        "historique_court": 1 - min(len(df) / TRADING_DAYS, 1.0),
+        "seances_sans_volume": float((recentes["volume"] == 0).mean()) if len(recentes) else 1.0,
+        "cours_figes": float((recentes["close"].diff() == 0).mean()) if len(recentes) else 1.0,
+    }
+    penalites = {nom: round(PENALITES[nom] * part, 1) for nom, part in parts.items()}
+    score = round(max(0.0, 100 - sum(penalites.values())), 1)
+    return {"score": score, "fragile": score < SEUIL_FRAGILE, "penalites": penalites}
+
+
+def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
+    """Note tous les titres à la date ``seance`` et range le résultat dans ``data_quality``."""
+    marche = db["indices_daily"].find({"ticker": "BRVMC", "date": {"$lte": seance}}, {"date": 1})
+    calendrier = pd.DatetimeIndex(sorted(d["date"] for d in marche))
+    ops, fragiles = [], []
+    for ticker in db["ohlcv_daily"].distinct("ticker"):
+        barres = pd.DataFrame(
+            list(
+                db["ohlcv_daily"]
+                .find(
+                    {"ticker": ticker, "date": {"$lte": seance}},
+                    {"_id": 0, "date": 1, "close": 1, "volume": 1},
+                )
+                .sort("date", ASCENDING)
+            )
+        )
+        if barres.empty:
+            continue
+        note = evaluer(barres.set_index("date"), calendrier)
+        if note["fragile"]:
+            fragiles.append(ticker)
+        ops.append(UpdateOne({"ticker": ticker, "date": seance}, {"$set": note}, upsert=True))
+    if ops:
+        db["data_quality"].create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
+        db["data_quality"].bulk_write(ops, ordered=False)
+    return {"titres": len(ops), "fragiles": fragiles}

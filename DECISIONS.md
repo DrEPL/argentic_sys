@@ -5,6 +5,39 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-25 : Batch du soir avec taskiq, première version
+
+**Décision** : `apps/agents/brvm_agents/batch.py` enchaîne collecte, indicateurs, fiabilité et
+Safety Score (CDC §4.3.1). Le Prédicteur et le Sentiment s'ajouteront à la liste `ETAPES`.
+
+**Fonctionnement** :
+- Tentative toutes les 30 minutes de 17 h à 21 h UTC, du lundi au vendredi. Une séance déjà publiée
+  n'est pas refaite. Un BOC introuvable n'alerte qu'à la dernière tentative.
+- Séances manquées rattrapées avec les BOC, jusqu'à 10 jours ouvrés. Au-delà, le batch refuse de
+  tourner et demande un backfill.
+- `batch_runs` garde le statut de chaque séance. Événement Redis `brvm:donnees_pretes` en cas de
+  succès, `brvm:alertes_internes` en cas d'échec (personne ne l'écoute encore).
+- `risk_scores` est daté de la séance, et non plus de l'heure du calcul. Les titres sans cours à la
+  séance sont exclus du classement.
+
+**Choix techniques** :
+- Le BOC n'a ni haut ni bas : ses barres portent `haut_bas_fiable: false`, et ATR, ADX et
+  stochastique restent vides pour elles. Le dépôt public, publié plus tard dans la soirée, les
+  complète au batch suivant, seulement si la clôture concorde. Son absence ne bloque rien.
+- Écart de plus de 25 % entre la série et le cours précédent du BOC : fractionnement probable, la
+  série du titre n'est pas prolongée et le motif va dans `data_quality`.
+- Barème de fiabilité (F01-09), absent du CDC : cours absents 40, dernier cours ancien 30, séances
+  sans volume 25, historique court 20, cours figés 15.
+- Broker `ListQueueBroker` avec `socket_timeout=None` : sinon le délai de 5 s par défaut de
+  redis-py 8 fait tomber un worker inactif.
+
+**Reste à faire** : indices sectoriels depuis le BOC (seuls Composite et BRVM 30 sont prolongés),
+conversion en USD, pénalité « dividende non confirmé », métriques Prometheus, Safety Score v1.
+
+**Décideurs** : Nick (25/12/2026) pour le batch, choix techniques et barème proposés à sa relecture.
+
+---
+
 ## 2026-12-25 : Backfill migré vers harzat/brvm-data-public
 
 **Décision** : `backfill.py` et `indices.py` lisent le nouveau dépôt. La liste des titres et des

@@ -1,0 +1,174 @@
+"""Tests de la collecte du soir (les tests d'écriture nécessitent MongoDB)."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date, datetime
+from pathlib import Path
+
+import pytest
+from pymongo.database import Database
+
+from brvm_scraper import DailyBar, StockQuote, config
+from brvm_scraper.boc import parse_entete
+from brvm_scraper.collecte import (
+    CollecteError,
+    _prolonger_series,
+    _verifier_bulletin,
+    collecter_seance,
+    completer_haut_bas,
+    seances_a_collecter,
+    valider_cotations,
+)
+
+from .test_storage import needs_mongo
+
+FIXTURE = Path(__file__).parent / "fixtures" / "boc_20260716.pdf"
+SEANCE = date(2026, 7, 16)
+
+
+class FauxObjets:
+    """Remplace MinIO."""
+
+    def save_boc(self, day: date, pdf: bytes) -> str:
+        return f"boc/{day:%Y%m%d}.pdf"
+
+    def source(self, key: str) -> dict:
+        return {"key": key}
+
+
+def _quote(ticker: str = "TSTA", precedent: float = 100, cloture: float = 102) -> StockQuote:
+    return StockQuote(
+        date=SEANCE,
+        ticker=ticker,
+        nom="Test",
+        cours_precedent=precedent,
+        ouverture=precedent,
+        cloture=cloture,
+        variation_jour_pct=(cloture / precedent - 1) * 100,
+        volume=10,
+        valeur_transigee=1000,
+        cours_reference=100,
+        variation_annee_pct=0,
+    )
+
+
+@pytest.fixture
+def db() -> Iterator[Database]:
+    from pymongo import MongoClient
+
+    client: MongoClient = MongoClient(config.MONGO_URI)
+    nom = "brvm_test_collecte"
+    client.drop_database(nom)
+    yield client[nom]
+    client.drop_database(nom)
+    client.close()
+
+
+def test_entete_du_bulletin() -> None:
+    jour, indices = parse_entete(FIXTURE.read_bytes())
+    assert jour == SEANCE
+    assert indices["BRVMC"] == pytest.approx(479.92)
+    assert "BRVM30" in indices
+
+
+def test_seances_manquees_hors_week_end() -> None:
+    # Dernière séance un jeudi, cible le mardi : vendredi et lundi à rattraper.
+    jours = seances_a_collecter(date(2026, 7, 16), date(2026, 7, 21))
+    assert jours == [date(2026, 7, 17), date(2026, 7, 20), date(2026, 7, 21)]
+
+
+@pytest.mark.parametrize("derniere", [None, date(2026, 5, 1)])
+def test_historique_absent_ou_trop_ancien_refuse(derniere: date | None) -> None:
+    with pytest.raises(CollecteError, match="backfill"):
+        seances_a_collecter(derniere, SEANCE)
+
+
+def test_lignes_ecartees_avec_motif() -> None:
+    incoherente = _quote("TSTB").model_copy(update={"variation_jour_pct": 9.0})
+    valides, journal = valider_cotations([_quote(), incoherente, _quote("TSTC", 100, 150)])
+    assert [q.ticker for q in valides] == ["TSTA"]
+    assert journal["TSTB"][0]["motif"] == "variation_incoherente"
+    assert journal["TSTC"][0]["motif"] == "saut_excessif"
+
+
+@needs_mongo
+def test_bulletin_refuse(db: Database) -> None:
+    pdf = FIXTURE.read_bytes()
+    with pytest.raises(CollecteError, match="date imprimée"):
+        _verifier_bulletin(db, pdf, [_quote()], date(2026, 7, 17))
+
+    veille = datetime(2026, 7, 15)
+    db["market_data"].insert_many(
+        [{"ticker": f"T{i}", "date": veille, "cloture": 1.0, "volume": 1.0} for i in range(10)]
+    )
+    with pytest.raises(CollecteError, match="mise en page"):
+        _verifier_bulletin(db, pdf, [_quote()], SEANCE)
+
+    db["market_data"].delete_many({})
+    db["market_data"].insert_one(
+        {"ticker": "TSTA", "date": veille, "cloture": 102.0, "volume": 10.0}
+    )
+    with pytest.raises(CollecteError, match="copie exacte"):
+        _verifier_bulletin(db, pdf, [_quote()], SEANCE)
+
+
+@needs_mongo
+def test_collecte_idempotente(db: Database) -> None:
+    pdf = FIXTURE.read_bytes()
+    premier = collecter_seance(db, FauxObjets(), SEANCE, pdf)  # type: ignore[arg-type]
+    collections = ("market_data", "ohlcv_daily", "indices_daily", "bonds", "data_quality")
+    tailles = {c: db[c].count_documents({}) for c in collections}
+    assert premier["cotations"] == tailles["ohlcv_daily"] == 47
+    assert tailles["indices_daily"] == 2 and tailles["bonds"] > 100
+
+    assert collecter_seance(db, FauxObjets(), SEANCE, pdf) == premier  # type: ignore[arg-type]
+    assert {c: db[c].count_documents({}) for c in collections} == tailles
+    barre = db["ohlcv_daily"].find_one({"ticker": "NTLC"})
+    assert barre is not None and barre["haut_bas_fiable"] is False
+
+
+@needs_mongo
+def test_rupture_de_serie_non_prolongee(db: Database) -> None:
+    # Fractionnement non répercuté : la série est à 1000, le BOC repart de 100.
+    db["ohlcv_daily"].insert_one(
+        {"ticker": "TSTA", "date": datetime(2026, 7, 15), "close": 1000.0}
+    )
+    journal: dict = {}
+    assert _prolonger_series(db, [_quote()], SEANCE, {}, journal) == 0
+    assert journal["TSTA"][0]["motif"] == "rupture_de_serie"
+
+
+@needs_mongo
+def test_boc_garde_le_haut_bas_connu(db: Database) -> None:
+    db["ohlcv_daily"].insert_one(
+        {"ticker": "TSTA", "date": datetime(2026, 7, 16), "open": 100.0, "high": 105.0,
+         "low": 99.0, "close": 101.0, "volume": 5.0}
+    )
+    _prolonger_series(db, [_quote()], SEANCE, {}, {})
+    barre = db["ohlcv_daily"].find_one({"ticker": "TSTA"})
+    assert barre is not None
+    assert (barre["high"], barre["low"], barre["close"], barre["volume"]) == (105, 99, 102, 10)
+    assert barre["haut_bas_fiable"] is True
+
+
+@needs_mongo
+def test_haut_bas_complete_si_cloture_concordante(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for ticker, cloture in (("TSTA", 102.0), ("TSTB", 80.0)):
+        db["ohlcv_daily"].insert_one(
+            {"ticker": ticker, "date": datetime(2026, 7, 16), "open": 100.0, "high": 102.0,
+             "low": 100.0, "close": cloture, "volume": 1.0, "haut_bas_fiable": False}
+        )
+    registre = {"TSTA": "", "TSTB": ""}
+    monkeypatch.setattr("brvm_scraper.collecte.discover_tickers", lambda s: registre)
+    monkeypatch.setattr("brvm_scraper.collecte.fetch_github", lambda path, s: b"x")
+    monkeypatch.setattr(
+        "brvm_scraper.collecte.parse_ohlcv",
+        lambda blob, t: [
+            DailyBar(date=SEANCE, ticker=t, open=100, high=106, low=98, close=102, volume=1)
+        ],
+    )
+    assert completer_haut_bas(db, SEANCE) == 1
+    barre = db["ohlcv_daily"].find_one({"ticker": "TSTA"})
+    assert barre is not None and (barre["high"], barre["low"]) == (106, 98)

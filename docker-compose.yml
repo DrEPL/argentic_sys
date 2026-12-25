@@ -77,8 +77,40 @@ services:
     ports:
       - "${MONGO_EXPRESS_PORT:-8081}:8081"
 
+  # Batch du soir (CDC §4.3.1) : ne démarre qu'avec  docker compose --profile batch up -d --build
+  batch-worker: &batch
+    build:
+      context: ./apps
+      dockerfile: agents/Dockerfile
+    image: brvm-batch
+    container_name: brvm-batch-worker
+    profiles: ["batch"]
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      MONGO_URI: mongodb://mongodb:27017/brvm
+      REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - boc_cache:/app/data
+
+  # Un seul planificateur à la fois, sinon chaque tentative part en double.
+  batch-scheduler:
+    <<: *batch
+    container_name: brvm-batch-scheduler
+    command: ["taskiq", "scheduler", "brvm_agents.batch:scheduler"]
+
 volumes:
   mongo_data:
   redis_data:
   qdrant_data:
   minio_data:
+  boc_cache:

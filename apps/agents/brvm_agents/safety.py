@@ -15,12 +15,12 @@ Usage : ``python -m brvm_agents.safety``
 from __future__ import annotations
 
 import argparse
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from pymongo import ASCENDING, MongoClient, UpdateOne
+from pymongo import ASCENDING, DESCENDING, MongoClient, UpdateOne
 from pymongo.database import Database
 
 from .config import MONGO_DB, MONGO_URI, RISK_FREE_ANNUAL, TRADING_DAYS
@@ -49,28 +49,45 @@ HIGHER_IS_SAFER = {
 }
 
 
-def _series(db: Database, collection: str, code: str) -> pd.DataFrame:
+def _series(
+    db: Database, collection: str, code: str, seance: datetime | None = None
+) -> pd.DataFrame:
+    query: dict[str, Any] = {"ticker": code}
+    if seance is not None:
+        query["date"] = {"$lte": seance}
     cursor = (
         db[collection]
-        .find({"ticker": code}, {"_id": 0, "date": 1, "close": 1, "volume": 1})
+        .find(query, {"_id": 0, "date": 1, "close": 1, "volume": 1})
         .sort("date", ASCENDING)
     )
-    return pd.DataFrame(list(cursor))
+    return pd.DataFrame(list(cursor), columns=["date", "close", "volume"])
 
 
 def _log_returns(close: pd.Series) -> pd.Series:
     return np.log(close / close.shift(1)).dropna()
 
 
-def compute_metrics(db: Database) -> pd.DataFrame:
-    """Métriques de risque brutes par titre, sur la fenêtre glissante (252 séances)."""
-    market = _series(db, "indices_daily", MARKET_INDEX).set_index("date")
+def derniere_seance(db: Database) -> datetime:
+    """Date de la dernière séance connue (série du BRVM Composite)."""
+    doc = db["indices_daily"].find_one({"ticker": MARKET_INDEX}, sort=[("date", DESCENDING)])
+    if doc is None:
+        raise RuntimeError("Aucune séance dans indices_daily : lancer le backfill des indices.")
+    return doc["date"]
+
+
+def compute_metrics(db: Database, seance: datetime | None = None) -> pd.DataFrame:
+    """Métriques de risque brutes par titre, sur la fenêtre glissante (252 séances).
+
+    Avec ``seance``, l'historique s'arrête à cette date et les titres sans cours ce jour-là
+    (suspension, ligne écartée par la collecte) sont exclus du classement.
+    """
+    market = _series(db, "indices_daily", MARKET_INDEX, seance).set_index("date")
     market_ret = _log_returns(market["close"])
 
     rows: list[dict[str, Any]] = []
     for ticker in db["ohlcv_daily"].distinct("ticker"):
-        df = _series(db, "ohlcv_daily", ticker).set_index("date")
-        if len(df) < MIN_OBS:
+        df = _series(db, "ohlcv_daily", ticker, seance).set_index("date")
+        if len(df) < MIN_OBS or (seance is not None and df.index[-1] != seance):
             continue
         ret = _log_returns(df["close"]).tail(WINDOW)
         if len(ret) < MIN_OBS:
@@ -101,6 +118,8 @@ def compute_metrics(db: Database) -> pd.DataFrame:
                 "beta": beta,
             }
         )
+    if not rows:
+        raise RuntimeError("Aucun titre n'a assez d'historique pour un Safety Score.")
     return pd.DataFrame(rows).set_index("ticker")
 
 
@@ -137,6 +156,13 @@ def store_scores(db: Database, scored: pd.DataFrame, as_of: datetime) -> int:
     return len(ops)
 
 
+def noter_et_stocker(db: Database, seance: datetime) -> pd.DataFrame:
+    """Calcule et range le Safety Score d'une séance (clé titre + date de séance)."""
+    scored = safety_scores(compute_metrics(db, seance))
+    store_scores(db, scored, seance)
+    return scored
+
+
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(
         prog="brvm-safety", description="Calcule le Safety Score des actions BRVM."
@@ -146,13 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     db = client[MONGO_DB]
     names = {d["ticker"]: d.get("nom", "") for d in db["instruments"].find({}, {"_id": 0})}
 
-    metrics = compute_metrics(db)
-    scored = safety_scores(metrics)
-    as_of = datetime.now(UTC)
-    stored = store_scores(db, scored, as_of)
+    seance = derniere_seance(db)
+    scored = noter_et_stocker(db, seance)
     client.close()
 
-    print(f"Safety Score calculé pour {len(scored)} titres (stockés : {stored}).\n")
+    print(f"Safety Score calculé pour {len(scored)} titres, séance du {seance:%d/%m/%Y}.\n")
     print("Top 10 — les plus sûrs :")
     for ticker, row in scored.head(10).iterrows():
         print(f"  {row['safety_score']:5.1f}/100  {ticker:6s} {names.get(ticker, '')[:34]}")

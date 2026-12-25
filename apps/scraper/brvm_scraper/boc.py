@@ -29,6 +29,18 @@ from .config import (
 from .models import StockQuote
 
 _TICKER_RE = re.compile(r"^[A-Z]{2,6}$")
+_MOIS = (
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+)
+_DATE_BULLETIN_RE = re.compile(
+    rf"(\d{{1,2}})(?:er)?\s+({'|'.join(_MOIS)})\s+(\d{{4}})", re.IGNORECASE
+)
+# Indices de marché affichés en tête du bulletin -> code de la collection indices_daily.
+_INDICES_ENTETE = {
+    "BRVMC": re.compile(r"BRVM COMPOSITE\s+(\d[\d ]*,\d+)"),
+    "BRVM30": re.compile(r"BRVM 30\s+(\d[\d ]*,\d+)"),
+}
 _FIELD_NAMES = (
     "cours_precedent",
     "ouverture",
@@ -154,3 +166,25 @@ def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
 def ingest_actions(day: Date, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[StockQuote]:
     """Télécharge puis parse les cotations actions d'une séance."""
     return parse_actions(fetch_boc(day, cache_dir=cache_dir), day)
+
+
+def parse_entete(pdf_bytes: bytes) -> tuple[Date | None, dict[str, float]]:
+    """Lit la première page du BOC : date imprimée et niveau des indices de marché.
+
+    Returns
+    -------
+    tuple[date | None, dict[str, float]]
+        Date de la séance (None si illisible) et valeurs par code d'indice (BRVMC, BRVM30).
+    """
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        texte = pdf.pages[0].extract_text() or ""
+    jour = None
+    if trouve := _DATE_BULLETIN_RE.search(texte):
+        mois = _MOIS.index(trouve.group(2).lower()) + 1
+        jour = Date(int(trouve.group(3)), mois, int(trouve.group(1)))
+    indices: dict[str, float] = {}
+    for code, motif in _INDICES_ENTETE.items():
+        valeur = _to_float(m.group(1)) if (m := motif.search(texte)) else None
+        if valeur:
+            indices[code] = valeur
+    return jour, indices

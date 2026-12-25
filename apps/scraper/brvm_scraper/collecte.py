@@ -1,0 +1,311 @@
+"""Collecte du soir : du Bulletin Officiel de la Cote aux séries d'analyse (CDC §4.3.1, étape 1).
+
+Pour la séance visée, et pour les séances manquées depuis la dernière collecte :
+télécharge le BOC, le valide, range les cotations (``market_data``) et les obligations
+(``bonds``), puis prolonge les séries ``ohlcv_daily`` et ``indices_daily``. Chaque ligne écartée
+ou suspecte est journalisée avec son motif dans ``data_quality``.
+
+Toutes les écritures sont des upserts : une collecte peut être relancée sans risque.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date as Date
+from datetime import datetime, timedelta
+from typing import Any
+
+import requests
+from pymongo import ASCENDING, DESCENDING, MongoClient, UpdateOne
+from pymongo.database import Database
+
+from .backfill import (
+    OHLCV_COLLECTION,
+    ajuster_fractionnements,
+    discover_tickers,
+    fetch_github,
+    parse_ohlcv,
+)
+from .boc import BOCUnavailableError, fetch_boc, parse_actions, parse_entete
+from .bonds import BONDS_COLLECTION, parse_bonds
+from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
+from .indices import INDICES_COLLECTION
+from .models import DailyBar, StockQuote
+from .storage import MongoStore, ObjectStore
+from .validation import check_coherence
+
+logger = logging.getLogger(__name__)
+
+INDICE_REPERE = "BRVMC"  # écrit en dernier : sa présence marque une séance entièrement collectée
+RATTRAPAGE_MAX = 10  # jours ouvrés ; au-delà, il faut relancer le backfill
+COUVERTURE_MIN = 0.8  # part des titres de la séance précédente à retrouver dans le BOC
+SAUT_MAX = 0.25  # au-delà : fractionnement probable ou erreur (la BRVM limite à 7,5 % par jour)
+ECART_PRECEDENT_MAX = 0.005
+FENETRE_HAUT_BAS = timedelta(days=30)
+
+Journal = dict[str, list[dict[str, str]]]
+
+
+class CollecteError(RuntimeError):
+    """La collecte ne peut pas produire de données sûres : le batch doit s'arrêter."""
+
+
+def _dt(day: Date) -> datetime:
+    return datetime(day.year, day.month, day.day)
+
+
+def seances_a_collecter(derniere: Date | None, cible: Date) -> list[Date]:
+    """Jours ouvrés manqués depuis ``derniere`` (exclue), suivis de ``cible``.
+
+    Raises
+    ------
+    CollecteError
+        Si l'historique est absent ou trop en retard pour être rattrapé avec les BOC.
+    """
+    commande = (
+        "lancer `python -m brvm_scraper.backfill` puis `python -m brvm_scraper.indices`"
+    )
+    if derniere is None:
+        raise CollecteError(f"Aucun historique d'indice {INDICE_REPERE} : {commande}.")
+    manquees = [
+        jour
+        for ecart in range(1, (cible - derniere).days)
+        if (jour := derniere + timedelta(days=ecart)).weekday() < 5
+    ]
+    if len(manquees) > RATTRAPAGE_MAX:
+        raise CollecteError(
+            f"Historique arrêté au {derniere.isoformat()}, soit {len(manquees)} jours ouvrés "
+            f"de retard (maximum {RATTRAPAGE_MAX}) : {commande}."
+        )
+    return [*manquees, cible]
+
+
+def valider_cotations(quotes: list[StockQuote]) -> tuple[list[StockQuote], Journal]:
+    """Sépare les cotations valides des lignes à écarter (F01-04), avec leur motif."""
+    journal: Journal = {}
+    for anomalie in check_coherence(quotes):
+        journal.setdefault(anomalie.ticker, []).append(
+            {"motif": anomalie.kind, "detail": anomalie.detail}
+        )
+    for quote in quotes:
+        if abs(quote.cloture / quote.cours_precedent - 1) > SAUT_MAX:
+            journal.setdefault(quote.ticker, []).append(
+                {
+                    "motif": "saut_excessif",
+                    "detail": f"{quote.cours_precedent:g} -> {quote.cloture:g} en une séance",
+                }
+            )
+    return [q for q in quotes if q.ticker not in journal], journal
+
+
+def _verifier_bulletin(db: Database, pdf: bytes, quotes: list[StockQuote], day: Date) -> float:
+    """Contrôle le bulletin dans son ensemble. Retourne le niveau du BRVM Composite."""
+    imprimee, indices = parse_entete(pdf)
+    if imprimee != day:
+        raise CollecteError(f"BOC du {day} : date imprimée {imprimee}, bulletin refusé.")
+    if INDICE_REPERE not in indices:
+        raise CollecteError(f"BOC du {day} : niveau du BRVM Composite introuvable.")
+
+    marche = db[MONGO_COLLECTION_MARKET]
+    precedente = marche.find_one({"date": {"$lt": _dt(day)}}, sort=[("date", DESCENDING)])
+    veille = list(marche.find({"date": precedente["date"]})) if precedente else []
+    if not quotes or len(quotes) < COUVERTURE_MIN * len(veille):
+        raise CollecteError(
+            f"BOC du {day} : {len(quotes)} cotations lues contre {len(veille)} à la séance "
+            "précédente, mise en page probablement modifiée."
+        )
+    if veille and {(q.ticker, q.cloture, q.volume) for q in quotes} == {
+        (d["ticker"], d["cloture"], d["volume"]) for d in veille
+    }:
+        raise CollecteError(f"BOC du {day} : copie exacte de la séance précédente.")
+    return indices[INDICE_REPERE]
+
+
+def _prolonger_series(
+    db: Database, quotes: list[StockQuote], day: Date, source: dict, journal: Journal
+) -> int:
+    """Ajoute la séance à ``ohlcv_daily``. Le BOC fait foi ; un haut/bas déjà connu est gardé."""
+    barres = db[OHLCV_COLLECTION]
+    ops: list[UpdateOne] = []
+    for quote in quotes:
+        precedente = barres.find_one(
+            {"ticker": quote.ticker, "date": {"$lt": _dt(day)}}, sort=[("date", DESCENDING)]
+        )
+        if precedente:
+            ecart = abs(precedente["close"] / quote.cours_precedent - 1)
+            detail = f"série {precedente['close']:g}, BOC {quote.cours_precedent:g}"
+            if ecart > SAUT_MAX:
+                # Fractionnement non répercuté : prolonger la série fausserait tous les calculs.
+                journal.setdefault(quote.ticker, []).append(
+                    {"motif": "rupture_de_serie", "detail": detail}
+                )
+                continue
+            if ecart > ECART_PRECEDENT_MAX:
+                journal.setdefault(quote.ticker, []).append(
+                    {"motif": "ecart_cours_precedent", "detail": detail}
+                )
+        existante = barres.find_one({"ticker": quote.ticker, "date": _dt(day)}) or {}
+        fiable = bool(existante) and existante.get("haut_bas_fiable", True)
+        cours = [quote.ouverture, quote.cloture]
+        barre = DailyBar(
+            date=day,
+            ticker=quote.ticker,
+            open=quote.ouverture,
+            high=max(*cours, existante["high"]) if fiable else max(cours),
+            low=min(*cours, existante["low"]) if fiable else min(cours),
+            close=quote.cloture,
+            volume=quote.volume,
+            haut_bas_fiable=fiable,
+        )
+        doc = barre.model_dump() | {"date": _dt(day), "source": source}
+        ops.append(
+            UpdateOne({"ticker": quote.ticker, "date": _dt(day)}, {"$set": doc}, upsert=True)
+        )
+    if ops:
+        barres.bulk_write(ops, ordered=False)
+    return len(ops)
+
+
+def _journaliser(db: Database, tickers: set[str], day: Date, journal: Journal) -> None:
+    """Écrit le journal de la séance (liste vide si rien à signaler) dans ``data_quality``."""
+    qualite = db["data_quality"]
+    qualite.create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
+    ops = [
+        UpdateOne(
+            {"ticker": ticker, "date": _dt(day)},
+            {"$set": {"journal": journal.get(ticker, [])}},
+            upsert=True,
+        )
+        for ticker in sorted(tickers | set(journal))
+    ]
+    if ops:
+        qualite.bulk_write(ops, ordered=False)
+
+
+def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -> dict[str, Any]:
+    """Valide et range le BOC d'une séance dans toutes les collections concernées."""
+    brutes = parse_actions(pdf, day)
+    composite = _verifier_bulletin(db, pdf, brutes, day)
+    quotes, journal = valider_cotations(brutes)
+    source = objets.source(objets.save_boc(day, pdf))
+
+    def _store(collection: str, cles: tuple[str, ...] = ("ticker", "date")) -> MongoStore:
+        return MongoStore(db_name=db.name, collection=collection, key_fields=cles)
+
+    marche = _store(MONGO_COLLECTION_MARKET)
+    marche.save_quotes(quotes, source=source)
+    marche.close()
+    db["instruments"].bulk_write(
+        [
+            UpdateOne({"ticker": q.ticker}, {"$setOnInsert": {"nom": q.nom}}, upsert=True)
+            for q in quotes
+        ]
+    )
+    bonds = parse_bonds(pdf, day)
+    obligations = _store(BONDS_COLLECTION, ("code", "date"))
+    obligations.save_bonds(bonds, source=source)
+    obligations.close()
+
+    barres = _prolonger_series(db, quotes, day, source, journal)
+    _journaliser(db, {q.ticker for q in brutes}, day, journal)
+
+    _, indices = parse_entete(pdf)
+    indices[INDICE_REPERE] = composite
+    niveaux = [
+        DailyBar(
+            date=day, ticker=code, open=v, high=v, low=v, close=v, volume=0, haut_bas_fiable=False
+        )
+        for code, v in indices.items()
+    ]
+    series = _store(INDICES_COLLECTION)
+    series.save_bars(niveaux, source=source)
+    series.close()
+    return {
+        "seance": day.isoformat(),
+        "cotations": len(quotes),
+        "barres": barres,
+        "obligations": len(bonds),
+        "anomalies": {t: [e["motif"] for e in lignes] for t, lignes in journal.items()},
+    }
+
+
+def completer_haut_bas(db: Database, cible: Date) -> int:
+    """Complète le haut et le bas des séances récentes depuis le dépôt public.
+
+    Le BOC ne publie ni haut ni bas ; la source secondaire paraît plus tard dans la soirée et
+    sert donc le lendemain. Une fourchette n'est retenue que si la clôture concorde avec le
+    BOC. Étape facultative : si la source ne répond pas, la collecte continue sans elle.
+    Retourne le nombre de barres complétées.
+    """
+    barres = db[OHLCV_COLLECTION]
+    filtre = {
+        "haut_bas_fiable": False,
+        "date": {"$gte": _dt(cible - FENETRE_HAUT_BAS), "$lte": _dt(cible)},
+    }
+    attendues: dict[str, list[dict[str, Any]]] = {}
+    for doc in barres.find(filtre):
+        attendues.setdefault(doc["ticker"], []).append(doc)
+    if not attendues:
+        return 0
+    session = requests.Session()
+    try:
+        registre = discover_tickers(session)
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        logger.warning("Source secondaire indisponible, haut/bas non complétés : %s", exc)
+        return 0
+
+    completees = 0
+    for ticker, docs in attendues.items():
+        blob = fetch_github(registre[ticker], session) if ticker in registre else None
+        if blob is None:
+            continue
+        connues = {_dt(b.date): b for b in ajuster_fractionnements(parse_ohlcv(blob, ticker))}
+        for doc in docs:
+            b = connues.get(doc["date"])
+            if b is None or abs(b.close / doc["close"] - 1) > ECART_PRECEDENT_MAX:
+                continue
+            if b.low > min(doc["open"], doc["close"]) or b.high < max(doc["open"], doc["close"]):
+                continue
+            barres.update_one(
+                {"_id": doc["_id"]},
+                {"$set": {"high": b.high, "low": b.low, "haut_bas_fiable": True}},
+            )
+            completees += 1
+    return completees
+
+
+def collecter(cible: Date) -> dict[str, Any] | None:
+    """Collecte la séance ``cible`` et les séances manquées. None si son BOC n'est pas paru.
+
+    Raises
+    ------
+    CollecteError
+        Si l'historique est trop en retard ou si un bulletin est refusé.
+    """
+    client: MongoClient = MongoClient(MONGO_URI)
+    try:
+        db = client[MONGO_DB]
+        repere = db[INDICES_COLLECTION].find_one(
+            {"ticker": INDICE_REPERE, "date": {"$lt": _dt(cible)}}, sort=[("date", DESCENDING)]
+        )
+        jours = seances_a_collecter(repere["date"].date() if repere else None, cible)
+        try:
+            pdf_cible = fetch_boc(cible)
+        except BOCUnavailableError:
+            return None
+
+        objets = ObjectStore()
+        seances, sans_bulletin = [], []
+        for jour in jours:
+            try:
+                pdf = pdf_cible if jour == cible else fetch_boc(jour)
+            except BOCUnavailableError:
+                sans_bulletin.append(jour.isoformat())  # jour férié, en principe
+                continue
+            seances.append(collecter_seance(db, objets, jour, pdf))
+        return {
+            "seances": seances,
+            "sans_bulletin": sans_bulletin,
+            "haut_bas_completes": completer_haut_bas(db, cible),
+        }
+    finally:
+        client.close()

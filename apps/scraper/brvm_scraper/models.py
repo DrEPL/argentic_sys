@@ -61,6 +61,8 @@ class DailyBar(BaseModel):
 
     Distincte de StockQuote (bulletin BOC) : pas de valeur transigée ni de variation,
     mais un vrai plus-haut / plus-bas (fiable à partir de ~2014, voir DECISIONS.md).
+    ``haut_bas_fiable`` vaut False pour les barres tirées du BOC, qui ne publie ni haut ni
+    bas : la fourchette est alors réduite à l'ouverture et à la clôture.
     """
 
     date: Date
@@ -70,6 +72,7 @@ class DailyBar(BaseModel):
     low: float = Field(gt=0)
     close: float = Field(gt=0)
     volume: float = Field(ge=0)
+    haut_bas_fiable: bool = True
 
     @field_validator("ticker")
     @classmethod

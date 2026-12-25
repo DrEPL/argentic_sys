@@ -15,7 +15,7 @@ CRAWL_DELAY_SECONDS = 10
 # sur les coordonnées x (écart intra-nombre ~2 pt, inter-colonnes ~10 pt).
 COLUMN_GAP_PT = 5.0
 
-DEFAULT_CACHE_DIR = Path("data/boc_cache")
+DEFAULT_CACHE_DIR = Path(os.getenv("BOC_CACHE_DIR", "data/boc_cache"))
 
 HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120"}
 HTTP_TIMEOUT_SECONDS = 60

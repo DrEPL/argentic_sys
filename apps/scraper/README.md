@@ -74,7 +74,7 @@ MongoStore().save_quotes(quotes)             # upsert (ticker, date)
 ## Tests
 
 ```bash
-pytest apps/scraper          # 22 tests (BOC réel + intégration Mongo/MinIO si dispo)
+pytest apps/scraper          # BOC réel + intégration Mongo/MinIO si dispo
 ruff check apps/scraper
 mypy --config-file apps/scraper/pyproject.toml apps/scraper/brvm_scraper
 ```
@@ -96,6 +96,7 @@ brvm_scraper/
   instruments.py  référentiel ticker -> nom (collection instruments)
   fiches.py       enrichit instruments (flottant, actions, secteur) via les fiches BRVM
   indices.py      backfill des indices BRVM -> indices_daily (marché de référence pour le beta)
+  collecte.py     collecte du soir : BOC -> toutes les collections, rattrapage, journal qualité
   bonds.py        ingestion des obligations (BOC) -> collection bonds
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
@@ -105,4 +106,4 @@ Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlc
 Voir DECISIONS.md.
 ```
 
-_NB v1.1 : pas de Kafka (voir DECISIONS.md). Ingestion en batch quotidien (planificateur taskiq, à construire)._
+_NB v1.1 : pas de Kafka (voir DECISIONS.md). Ingestion en batch quotidien (planificateur taskiq, voir `apps/agents`)._

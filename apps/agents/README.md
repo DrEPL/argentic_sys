@@ -1,8 +1,43 @@
-# apps/agents — Agents d'analyse (Risk Manager)
+# apps/agents — Agents d'analyse et batch du soir
 
-Agents d'analyse BRVM. Premier agent livré : le **Risk Manager** — le Safety Score.
-(À venir, CDC v1.2 §4.3 : Collecteur, Prédicteur et Sentiment dans le batch du soir taskiq,
-puis le Conseiller sous LangGraph.)
+Le **batch du soir** (taskiq, sans LLM) enchaîne la collecte du BOC, les indicateurs techniques, le
+score de fiabilité des données et le **Safety Score**.
+(À venir, CDC v1.2 §4.3 : Prédicteur et Sentiment dans le batch, puis le Conseiller sous LangGraph.)
+
+## Batch du soir (CDC §4.3.1)
+
+| Étape | Module | Collections écrites |
+|---|---|---|
+| Collecte | `brvm_scraper.collecte` | `market_data`, `bonds`, `ohlcv_daily`, `indices_daily`, `data_quality` |
+| Indicateurs | `indicateurs.py` | `indicators` |
+| Fiabilité | `fiabilite.py` | `data_quality` |
+| Safety Score | `safety.py` | `risk_scores` |
+
+Il tente sa chance toutes les 30 minutes de 17 h à 21 h (heure d'Abidjan), du lundi au vendredi,
+et s'arrête dès que la séance est publiée. Le statut de chaque séance est dans `batch_runs`.
+
+**Avant le premier lancement**, l'historique doit avoir moins de 10 jours ouvrés de retard, sinon
+le batch refuse de tourner. Le backfill remplace les séries de l'ancien dépôt (voir DECISIONS.md) :
+
+```bash
+python -m brvm_scraper.backfill
+python -m brvm_scraper.indices
+```
+
+```bash
+# Avec Docker : worker + planificateur
+docker compose --profile batch up -d --build
+
+# Une séance tout de suite, sans worker
+python -m brvm_agents.batch --date 2026-12-24
+
+# Sans Docker, dans deux terminaux
+taskiq worker brvm_agents.batch:broker --workers 1
+taskiq scheduler brvm_agents.batch:scheduler
+
+# Recalculer les indicateurs sur tout l'historique (après un backfill)
+python -m brvm_agents.indicateurs
+```
 
 ## Safety Score (CDC §2.2.3)
 
@@ -27,7 +62,7 @@ flottant complet — 31/47), beta vs Composite, sentiment différé.
 ## Installation & usage
 
 ```bash
-pip install -e "apps/agents[dev]"     # depuis la racine, dans le venv
+pip install -e "apps/scraper[dev]" -e "apps/agents[dev]"     # depuis la racine, dans le venv
 python -m brvm_agents.safety          # calcule, classe et stocke le Safety Score
 ```
 
@@ -44,6 +79,9 @@ mypy --config-file apps/agents/pyproject.toml apps/agents/brvm_agents
 ```
 brvm_agents/
   config.py     connexion MongoDB, taux sans risque
+  batch.py      tâches taskiq, planification, publication et alertes
+  indicateurs.py  RSI, MACD, Bollinger, stochastique, EMA, Z-score, ADX, ATR, OBV
+  fiabilite.py  score de fiabilité des données (F01-09)
   safety.py     métriques de risque + Safety Score + stockage + CLI
 tests/          pytest (orientation du score sur données synthétiques)
 ```
