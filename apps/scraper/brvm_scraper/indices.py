@@ -1,6 +1,6 @@
 """Backfill des indices BRVM (Composite, BRVM-30, sectoriels) dans ``indices_daily``.
 
-Même source que l'historique OHLCV (dépôt public brvm-data-public). Fournit le marché de
+Même source que l'historique OHLCV (dépôt public harzat/brvm-data-public). Fournit le marché de
 référence pour le **beta** du Safety Score. Réutilise le parseur et le stockage OHLCV.
 
 Usage : ``python -m brvm_scraper.indices``
@@ -11,25 +11,23 @@ import argparse
 
 import requests
 
-from .backfill import fetch_github_csv, parse_ohlcv
+from .backfill import GITHUB_RAW, RAW_PREFIX, fetch_github, parse_ohlcv
 from .config import HTTP_HEADERS, HTTP_TIMEOUT_SECONDS
 from .storage import MongoStore, ObjectStore
 
 INDICES_COLLECTION = "indices_daily"
-GITHUB_API = "https://api.github.com/repos/Fredysessie/brvm-data-public/contents/data"
 
 
-def discover_index_codes(session: requests.Session | None = None) -> list[str]:
-    """Liste les codes d'indices (dossiers ``BRVM*``) du dépôt via l'API GitHub."""
+def discover_index_codes(session: requests.Session | None = None) -> dict[str, str]:
+    """Registre des indices du dépôt : code -> chemin du CSV."""
     sess = session or requests.Session()
-    headers = {**HTTP_HEADERS, "Accept": "application/vnd.github+json"}
-    resp = sess.get(GITHUB_API, headers=headers, timeout=HTTP_TIMEOUT_SECONDS)
-    resp.raise_for_status()
-    return sorted(
-        item["name"]
-        for item in resp.json()
-        if item.get("type") == "dir" and item["name"].startswith("BRVM")
+    resp = sess.get(
+        f"{GITHUB_RAW}/indices/indices_report.json",
+        headers=HTTP_HEADERS,
+        timeout=HTTP_TIMEOUT_SECONDS,
     )
+    resp.raise_for_status()
+    return {entry["code"]: f"indices/{entry['fichier']}" for entry in resp.json()["entries"]}
 
 
 def backfill_indices(store_raw: bool = True, verbose: bool = True) -> dict[str, int]:
@@ -44,18 +42,19 @@ def backfill_indices(store_raw: bool = True, verbose: bool = True) -> dict[str, 
     total_points = 0
     ok_indices = 0
 
-    for code in codes:
-        blob = fetch_github_csv(code, session)
+    for code, path in codes.items():
+        blob = fetch_github(path, session)
         if blob is None:
             if verbose:
                 print(f"  {code} ABSENT", flush=True)
             continue
         source = None
         if objects is not None:
-            key = objects.save_object(f"github/{code}.daily.csv", blob, "text/csv")
+            key = objects.save_object(f"{RAW_PREFIX}/{code}.daily.csv", blob, "text/csv")
             source = objects.source(key)
-        bars = parse_ohlcv(blob, code)
+        bars = parse_ohlcv(blob, code, bas_ouverture_inverses=False)
         mongo.save_bars(bars, source=source)
+        mongo.delete_stale_bars(bars)
         total_points += len(bars)
         ok_indices += 1
         if verbose:

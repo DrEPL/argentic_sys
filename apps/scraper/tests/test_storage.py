@@ -9,7 +9,7 @@ from datetime import date
 
 import pytest
 
-from brvm_scraper import MongoStore, ObjectStore, StockQuote, config
+from brvm_scraper import DailyBar, MongoStore, ObjectStore, StockQuote, config
 
 
 def _mongo_available() -> bool:
@@ -80,6 +80,26 @@ def test_mongo_upsert_idempotent() -> None:
     doc = store.collection.find_one({"ticker": "TST1"})
     assert doc is not None
     assert doc["source"]["uri"] == "s3://brvm-raw/boc/20000103.pdf"
+
+    store.collection.drop()
+    store.close()
+
+
+@needs_mongo
+def test_mongo_supprime_barres_obsoletes() -> None:
+    def bar(ticker: str, day: int) -> DailyBar:
+        return DailyBar(
+            date=date(2000, 1, day), ticker=ticker, open=1, high=1, low=1, close=1, volume=0
+        )
+
+    store = MongoStore(collection="ohlcv_daily_test")
+    store.collection.delete_many({})
+    store.save_bars([bar("TST1", 3), bar("TST1", 5), bar("TST1", 6), bar("TST2", 5)])
+
+    # Nouvelle série de TST1 : le 5 disparaît ; le 3 (antérieur) et TST2 sont conservés.
+    assert store.delete_stale_bars([bar("TST1", 4), bar("TST1", 6)]) == 1
+    restantes = {(d["ticker"], d["date"].day) for d in store.collection.find()}
+    assert restantes == {("TST1", 3), ("TST1", 6), ("TST2", 5)}
 
     store.collection.drop()
     store.close()

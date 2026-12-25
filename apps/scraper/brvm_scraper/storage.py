@@ -74,6 +74,20 @@ class MongoStore:
         result = self.collection.bulk_write(ops, ordered=False)
         return {"inserted": result.upserted_count, "updated": result.modified_count}
 
+    def delete_stale_bars(self, bars: list[DailyBar]) -> int:
+        """Supprime les barres d'un titre absentes de ``bars``, sur la période couverte.
+
+        Évite de mélanger deux sources (séances écartées, cours non ajustés). Les barres
+        antérieures à la première séance de ``bars`` sont conservées. Retourne le nombre supprimé.
+        """
+        if not bars:
+            return 0
+        dates = [datetime(b.date.year, b.date.month, b.date.day) for b in bars]
+        result = self.collection.delete_many(
+            {"ticker": bars[0].ticker, "date": {"$gte": min(dates), "$nin": dates}}
+        )
+        return result.deleted_count
+
     def save_bonds(self, bonds: list[Bond], source: dict | None = None) -> dict[str, int]:
         """Upsert des fiches obligataires (clé code+date). Retourne {inserted, updated}."""
         if not bonds:

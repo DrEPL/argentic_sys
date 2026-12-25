@@ -5,6 +5,30 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-25 : Backfill migré vers harzat/brvm-data-public
+
+**Décision** : `backfill.py` et `indices.py` lisent le nouveau dépôt. La liste des titres et des
+indices vient de ses registres JSON, et non plus d'une liste figée dans le code.
+
+**Corrections à l'ingestion** (vérifiées sur les données du 24/12/2026) :
+- Actions : « Plus bas » et « Ouverture » sont échangés quand la variation est écrite avec un
+  point décimal. Après correction, les 141 549 lignes respectent la fourchette haut-bas.
+- Indices : pas d'échange. Leurs variations ont toujours un point décimal, sans ce défaut.
+- SONATEL : cours antérieurs au 26/10/2026 divisés par 10 et volumes multipliés par 10,
+  seulement si la rupture est visible dans la source.
+
+**Conséquences** :
+- Sur la période couverte, la nouvelle série remplace l'ancienne : les barres absentes du nouveau
+  dépôt sont supprimées de `ohlcv_daily` et de `indices_daily`.
+- Le nouveau dépôt commence fin 2006. Les barres antérieures déjà en base sont conservées, mais
+  celles de SONATEL restent à l'échelle d'avant le fractionnement.
+- Archives MinIO sous `github/harzat/` ; celles de l'ancien dépôt ne sont pas écrasées.
+- Reste à faire (F01-07) : ajustement général à partir des avis BRVM.
+
+**Décideurs** : Nick (25/12/2026) pour la migration, choix techniques proposés à sa relecture.
+
+---
+
 ## 2026-12-18 — Stack v1.2 : taskiq, LangGraph, OpenFGA, Claude Haiku 5.5
 
 **Décision** (CDC v1.2, §5.1, §5.7 à §5.9, §6.1.3) :
