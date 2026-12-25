@@ -79,6 +79,18 @@ def seances_a_collecter(derniere: Date | None, cible: Date) -> list[Date]:
     return [*manquees, cible]
 
 
+def derniere_collecte(db: Database, cible: Date) -> Date | None:
+    """Dernière séance, avant ``cible``, présente à la fois en indice et en cours d'actions."""
+    avant = {"date": {"$lt": _dt(cible)}}
+    tri = [("date", DESCENDING)]
+    indice = db[INDICES_COLLECTION].find_one({"ticker": INDICE_REPERE, **avant}, sort=tri)
+    action = db[OHLCV_COLLECTION].find_one(avant, sort=tri)
+    if indice is None or action is None:
+        return None
+    derniere: datetime = min(indice["date"], action["date"])
+    return derniere.date()
+
+
 def valider_cotations(quotes: list[StockQuote]) -> tuple[list[StockQuote], Journal]:
     """Sépare les cotations valides des lignes à écarter (F01-04), avec leur motif."""
     journal: Journal = {}
@@ -284,10 +296,7 @@ def collecter(cible: Date) -> dict[str, Any] | None:
     client: MongoClient = MongoClient(MONGO_URI)
     try:
         db = client[MONGO_DB]
-        repere = db[INDICES_COLLECTION].find_one(
-            {"ticker": INDICE_REPERE, "date": {"$lt": _dt(cible)}}, sort=[("date", DESCENDING)]
-        )
-        jours = seances_a_collecter(repere["date"].date() if repere else None, cible)
+        jours = seances_a_collecter(derniere_collecte(db, cible), cible)
         try:
             pdf_cible = fetch_boc(cible)
         except BOCUnavailableError:

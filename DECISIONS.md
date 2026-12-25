@@ -24,6 +24,8 @@ Safety Score (CDC §4.3.1). Le Prédicteur et le Sentiment s'ajouteront à la li
 - Le BOC n'a ni haut ni bas : ses barres portent `haut_bas_fiable: false`, et ATR, ADX et
   stochastique restent vides pour elles. Le dépôt public, publié plus tard dans la soirée, les
   complète au batch suivant, seulement si la clôture concorde. Son absence ne bloque rien.
+- Une séance est un jour ayant des cours d'actions : la source ajoute parfois un point d'indice un
+  jour férié (25/12/2026), qui ne compte ni pour le score, ni pour la fiabilité, ni pour le rattrapage.
 - Écart de plus de 25 % entre la série et le cours précédent du BOC : fractionnement probable, la
   série du titre n'est pas prolongée et le motif va dans `data_quality`.
 - Barème de fiabilité (F01-09), absent du CDC : cours absents 40, dernier cours ancien 30, séances

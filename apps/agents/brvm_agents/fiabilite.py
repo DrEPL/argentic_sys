@@ -48,7 +48,9 @@ def evaluer(df: pd.DataFrame, calendrier: pd.DatetimeIndex) -> dict[str, Any]:
 def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
     """Note tous les titres à la date ``seance`` et range le résultat dans ``data_quality``."""
     marche = db["indices_daily"].find({"ticker": "BRVMC", "date": {"$lte": seance}}, {"date": 1})
-    calendrier = pd.DatetimeIndex(sorted(d["date"] for d in marche))
+    # Un point d'indice sans aucun cours d'action n'est pas une séance (jour férié dans la source).
+    cotees = set(db["ohlcv_daily"].distinct("date"))
+    calendrier = pd.DatetimeIndex(sorted({d["date"] for d in marche} & cotees))
     ops, fragiles = [], []
     for ticker in db["ohlcv_daily"].distinct("ticker"):
         barres = pd.DataFrame(

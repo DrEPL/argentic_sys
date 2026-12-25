@@ -68,10 +68,13 @@ def _log_returns(close: pd.Series) -> pd.Series:
 
 
 def derniere_seance(db: Database) -> datetime:
-    """Date de la dernière séance connue (série du BRVM Composite)."""
-    doc = db["indices_daily"].find_one({"ticker": MARKET_INDEX}, sort=[("date", DESCENDING)])
+    """Date de la dernière séance ayant des cours d'actions.
+
+    La série d'indices ne suffit pas : la source y met parfois un point un jour férié.
+    """
+    doc = db["ohlcv_daily"].find_one(sort=[("date", DESCENDING)])
     if doc is None:
-        raise RuntimeError("Aucune séance dans indices_daily : lancer le backfill des indices.")
+        raise RuntimeError("Aucun cours dans ohlcv_daily : lancer le backfill.")
     return doc["date"]
 
 

@@ -16,6 +16,7 @@ from brvm_scraper.collecte import (
     _verifier_bulletin,
     collecter_seance,
     completer_haut_bas,
+    derniere_collecte,
     seances_a_collecter,
     valider_cotations,
 )
@@ -172,3 +173,13 @@ def test_haut_bas_complete_si_cloture_concordante(
     assert completer_haut_bas(db, SEANCE) == 1
     barre = db["ohlcv_daily"].find_one({"ticker": "TSTA"})
     assert barre is not None and (barre["high"], barre["low"]) == (106, 98)
+
+
+@needs_mongo
+def test_indice_un_jour_ferie_ne_compte_pas(db: Database) -> None:
+    assert derniere_collecte(db, date(2026, 12, 28)) is None
+    db["ohlcv_daily"].insert_one({"ticker": "TSTA", "date": datetime(2026, 12, 24)})
+    db["indices_daily"].insert_many(
+        [{"ticker": "BRVMC", "date": datetime(2026, 12, j)} for j in (24, 25)]
+    )
+    assert derniere_collecte(db, date(2026, 12, 28)) == date(2026, 12, 24)
