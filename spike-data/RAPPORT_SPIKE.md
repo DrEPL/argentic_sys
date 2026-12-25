@@ -126,6 +126,9 @@ L'accès aux données n'est **pas** un poste de coût. Le `Crawl-delay: 10` est 
 
 ## 6. Livrables
 
+> Scripts et données retirés du dépôt le 25/12/2026, l'extracteur est repris
+> dans `apps/scraper/brvm_scraper/boc.py` ; dernière version : commit `2acad60`.
+
 | Fichier | Contenu |
 |---|---|
 | `extract_boc.py` | Extracteur BOC → CSV, segmentation par coordonnées, cache disque, respect du crawl-delay |

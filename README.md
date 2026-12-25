@@ -1,39 +1,40 @@
 # BRVM·AI
 
 Plateforme SaaS multi-agents d'analyse et de conseil financier sur la **Bourse Régionale
-des Valeurs Mobilières** (BRVM — 8 pays UEMOA, 47 sociétés cotées).
+des Valeurs Mobilières** (BRVM, 8 pays UEMOA, 48 sociétés cotées).
 
 ## État
 
-Phase d'amorçage. Le risque données a été levé (spike `spike-data/`). Le spike prédictions
-(`spike-ml/`) valide la faisabilité ML avant d'écrire la Phase 2.
+Le scraper, le Safety Score (v0) et l'API de lecture existent. Le batch du soir, le Conseiller,
+le dashboard et les notifications restent à construire. Les deux spikes sont terminés : seuls
+leurs rapports sont conservés.
 
-- **Cahier des charges** : [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md) — v1.1 (Kafka retiré, 3 sources de données)
+- **Cahier des charges** : [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md), v1.2 (agents en deux couches, taskiq, LangGraph, OpenFGA)
 - **Plan commercial** : [`PLAN_COMMERCIAL.md`](PLAN_COMMERCIAL.md)
 - **Décisions structurantes** : [`DECISIONS.md`](DECISIONS.md)
-- **Spike données** : [`spike-data/`](spike-data/) — extracteur BOC validé (1033/1033)
-- **Spike prédictions** : [`spike-ml/`](spike-ml/) — notebook Colab/Kaggle
+- **Spike données** : [`RAPPORT_SPIKE.md`](spike-data/RAPPORT_SPIKE.md) : BOC validé (1033/1033)
+- **Spike prédictions** : [`RAPPORT_SPIKE_ML.md`](spike-ml/RAPPORT_SPIKE_ML.md) : pas de gain face à la marche aléatoire
 
 ## Structure (monorepo)
 
 ```
 apps/
   api/            Backend FastAPI (REST + WebSocket)
-  agents/         5 agents CrewAI + orchestration
-  ml/             Modèles prédictifs, pipelines ML
+  agents/         Batch d'agents (taskiq) + Conseiller (LangGraph)
+  ml/             Modèles de volatilité, pipelines ML
   scraper/        Ingestion BOC (pdfplumber), backfill, fiches, RSS
   web/            Frontend Next.js 14
-  notifications/  Alertes multi-canal (Celery + Twilio)
+  notifications/  Alertes multi-canal (taskiq + Twilio)
 infra/            Terraform · Kubernetes · Helm · Docker
 shared/schemas/   Schémas Pydantic / Zod partagés
 tests/            Intégration (testcontainers) + E2E (Playwright)
 docs/             Documentation MkDocs
-spike-data/       Spike données (BOC)  — validé
-spike-ml/         Spike prédictions ML — en cours
+spike-data/       Rapport du spike données
+spike-ml/         Rapport du spike prédictions
 ```
 
-## Architecture (rappel v1.1)
+## Architecture (rappel v1.2)
 
-Batch quotidien (cron/Celery beat) → parsing BOC → base (MongoDB/PostgreSQL) →
+Batch du soir (planificateur taskiq) → parsing BOC → base (MongoDB/PostgreSQL) →
 cache Redis (pub/sub) pour le temps réel léger. **Pas de message broker** en v1
 (débit réel ~1 évén./s, cf. DECISIONS.md).

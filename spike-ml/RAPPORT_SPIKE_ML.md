@@ -70,6 +70,8 @@ liquide au pas journalier (efficience faible + microstructure).
 
 ## 6. Livrables
 
+> Notebook retiré du dépôt le 25/12/2026 ; dernière version : commit `2acad60`.
+
 | Fichier | Contenu |
 |---|---|
 | `brvm_prediction_spike.ipynb` | Notebook autonome Colab/Kaggle : télécharge 1998-2026, baseline, XGBoost/Prophet/ARIMA, direction, liquidité, verdict |

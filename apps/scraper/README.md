@@ -104,4 +104,4 @@ Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlc
 Voir DECISIONS.md.
 ```
 
-_NB v1.1 : pas de Kafka (voir DECISIONS.md). Ingestion en batch quotidien (cron/Celery beat)._
+_NB v1.1 : pas de Kafka (voir DECISIONS.md). Ingestion en batch quotidien (planificateur taskiq, à construire)._

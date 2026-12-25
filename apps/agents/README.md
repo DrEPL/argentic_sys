@@ -1,8 +1,8 @@
 # apps/agents — Agents d'analyse (Risk Manager)
 
 Agents d'analyse BRVM. Premier agent livré : le **Risk Manager** — le Safety Score.
-(Les autres agents du CDC — Collecteur, Prédicteur, Sentiment, Conseiller — viendront ;
-orchestration CrewAI en Phase 2-3.)
+(À venir, CDC v1.2 §4.3 : Collecteur, Prédicteur et Sentiment dans le batch du soir taskiq,
+puis le Conseiller sous LangGraph.)
 
 ## Safety Score (CDC §2.2.3)
 
