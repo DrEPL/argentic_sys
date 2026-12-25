@@ -233,7 +233,7 @@ qui se recoupent, chacune avec un rôle défini :
   critique. La question de la **licence de rediffusion commerciale** reste ouverte
   (parquée par le PO, à traiter avant commercialisation).
 
-**Décideurs** : Tech Lead, sur données du spike (`spike-data/RAPPORT_SPIKE.md`).
+**Décideurs** : Tech Lead, sur données du spike (`docs/spikes/RAPPORT_SPIKE.md`).
 
 ---
 
@@ -332,7 +332,7 @@ rafraîchissement intra-séance, jamais comme source de vérité.
   toute dérive future casse l'extracteur : prévoir un test de non-régression sur
   un BOC de référence figé.
 
-**Décideurs** : Tech Lead, sur données du spike (`spike-data/RAPPORT_SPIKE.md`).
+**Décideurs** : Tech Lead, sur données du spike (`docs/spikes/RAPPORT_SPIKE.md`).
 
 ---
 

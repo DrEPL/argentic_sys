@@ -8,10 +8,6 @@ venv/
 # Claude Code local settings (machine-specific)
 .claude/settings.local.json
 
-# Spike : BOC téléchargés / générés — régénérables, volumineux (~21 Mo)
-spike-data/out/pdf_cache/
-spike-data/out/*.pdf
-
 # Données ingérées (cache BOC + sorties CSV) — régénérables
 /data/
 

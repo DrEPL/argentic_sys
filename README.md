@@ -12,8 +12,8 @@ leurs rapports sont conservés.
 - **Cahier des charges** : [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md), v1.2 (agents en deux couches, taskiq, LangGraph, OpenFGA)
 - **Plan commercial** : [`PLAN_COMMERCIAL.md`](PLAN_COMMERCIAL.md)
 - **Décisions structurantes** : [`DECISIONS.md`](DECISIONS.md)
-- **Spike données** : [`RAPPORT_SPIKE.md`](spike-data/RAPPORT_SPIKE.md) : BOC validé (1033/1033)
-- **Spike prédictions** : [`RAPPORT_SPIKE_ML.md`](spike-ml/RAPPORT_SPIKE_ML.md) : pas de gain face à la marche aléatoire
+- **Spike données** : [`RAPPORT_SPIKE.md`](docs/spikes/RAPPORT_SPIKE.md) : BOC validé (1033/1033)
+- **Spike prédictions** : [`RAPPORT_SPIKE_ML.md`](docs/spikes/RAPPORT_SPIKE_ML.md) : pas de gain face à la marche aléatoire
 
 ## Structure (monorepo)
 
@@ -29,8 +29,7 @@ infra/            Terraform · Kubernetes · Helm · Docker
 shared/schemas/   Schémas Pydantic / Zod partagés
 tests/            Intégration (testcontainers) + E2E (Playwright)
 docs/             Documentation MkDocs
-spike-data/       Rapport du spike données
-spike-ml/         Rapport du spike prédictions
+docs/spikes/      Rapports des deux spikes (données, prédictions)
 ```
 
 ## Architecture (rappel v1.2)

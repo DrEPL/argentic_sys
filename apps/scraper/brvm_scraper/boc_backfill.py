@@ -1,6 +1,6 @@
 """Backfill historique des Bulletins Officiels de la Cote (BOC) dans ``market_data``.
 
-Le BOC n'est disponible qu'à partir de ~2018 (voir spike-data/RAPPORT_SPIKE.md). Pour chaque
+Le BOC n'est disponible qu'à partir de ~2018 (voir docs/spikes/RAPPORT_SPIKE.md). Pour chaque
 séance : télécharge le PDF (respecte le Crawl-delay + cache disque), l'archive dans MinIO,
 parse les cotations et upsert dans ``market_data`` avec la référence de lignage.
 

@@ -2,7 +2,7 @@
 
 Chaque fiche (``brvm.org/fr/emetteurs/societes-cotees/{slug}``) fournit le **flottant**
 (free float), le **nombre d'actions**, le capital social et le secteur — données de
-référence requises par le Safety Score (capitalisation flottante, voir spike-data).
+référence requises par le Safety Score (capitalisation flottante, voir docs/spikes).
 
 Les slugs sont découverts via les listes **par pays**, qui paginent côté serveur
 (contrairement à la liste générale, en JavaScript). Respecte le Crawl-delay de robots.txt.
