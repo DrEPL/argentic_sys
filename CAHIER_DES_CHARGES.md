@@ -10,12 +10,36 @@ Bourse Régionale des Valeurs Mobilières (BRVM) — UEMOA
 |------------------------|--------------------------------------------------------------|
 | **Champ**              | **Détail**                                                   |
 | **Nature du document** | Cahier des Charges — Spécification Complète                  |
-| **Version**            | 1.1.0 — Juillet 2026                                         |
-| **Statut**             | Draft — révisé post-spike données (v1.1)                     |
+| **Version**            | 1.2.0 — Décembre 2026                                        |
+| **Statut**             | Draft — révisé post-analyse BRVMetrics et flux d'agents (v1.2) |
 | **Classification**     | Confidentiel — Usage Interne                                 |
-| **Technologie cible**  | Python · FastAPI · CrewAI · LangMem · Qdrant · Next.js       |
+| **Technologie cible**  | Python · FastAPI · taskiq · LangGraph · Claude Haiku 5.5 · OpenFGA · LangMem · Qdrant · Next.js |
 | **Architecture**       | SaaS Multi-tenant · Microservices · Batch + temps réel léger |
-| **Marché cible**       | BRVM — 8 pays UEMOA · 47 sociétés cotées                     |
+| **Marché cible**       | BRVM — 8 pays UEMOA · 48 sociétés cotées (décembre 2026)     |
+
+**Note de révision — v1.2 (Décembre 2026)**
+
+Cette version intègre l'analyse de BRVMetrics (brvmetrics.com, méthodologie v1.22), la vérification de son dépôt de données public le 18/12/2026, et la nouvelle architecture des agents (voir DECISIONS.md). Principaux changements :
+
+• Sources : le backfill passe sur le dépôt public harzat/brvm-data-public, l'ancien ne répondant plus ; nouvelles données : fondamentaux, dividendes, avis officiels, suspensions — §2.1.
+
+• Qualité des données : score de fiabilité par titre, règles de rejet journalisées, ajustement obligatoire des fractionnements, correction des colonnes inversées du dépôt public — F01-02, F01-04, F01-07, F01-09.
+
+• Agents : architecture en deux couches, un batch du soir sans LLM puis un seul Conseiller LLM avec outils orchestré par LangGraph, à la place du Hierarchical Process CrewAI — §2.2, §4.3, §5.1.
+
+• Prédicteur réorienté vers la volatilité et des fourchettes ; prédiction de cours retirée de la v1 ; métrique « RMSE < 5 % » abandonnée — §2.2.2, §5.6, §9.3.
+
+• Stack : taskiq remplace Celery pour les tâches et la planification ; LangGraph orchestre le Conseiller ; LLM Claude Haiku 5.5 en v1, avec migration prévue vers un modèle open source auto-hébergé — §4, §5.1, §5.7, §5.9.
+
+• Autorisations : OpenFGA gère l'AuthZ fine, la hiérarchie multi-tenant et les droits liés aux abonnements — §2.5, §3.3, §5.8, §6.1.3.
+
+• Safety Score : liquidité en valeur absolue avec flottant, renormalisation des poids, exclusion des titres suspendus ; nouvelle note des comptes sectorielle — §2.2.3.
+
+• Sentiment et RAG : avis officiels BRVM comme corpus principal ; sentiment évalué sur les rendements après publication — §2.2.4, §2.2.5.
+
+• Dashboard et alertes : dividendes, réaction aux publications, méthodologie publique et état des données, simulation historique, garde-fous de signal — §2.3, §2.4.
+
+• Juridique : accords de licence BRVM et SikaFinance obligatoires avant toute offre payante — §2.1, §6.2.
 
 **Note de révision — v1.1 (Juillet 2026)**
 
@@ -91,7 +115,8 @@ particuliers et limitent la profondeur du marché :
 C'est dans ce contexte que s'inscrit le projet BRVM·AI : une plateforme
 SaaS multi-agents basée sur l'intelligence artificielle, conçue pour
 démocratiser l'accès à l'analyse financière de qualité institutionnelle,
-fournir des prédictions fiables sur les instruments cotés à la BRVM, et
+fournir des analyses de risque fiables sur les instruments cotés à la
+BRVM, et
 offrir un conseiller financier IA personnalisé, disponible 24h/24, en
 français et en langues locales.
 
@@ -100,10 +125,11 @@ français et en langues locales.
 ### **1.2.1 Objectif principal**
 
 Concevoir, développer et commercialiser une plateforme SaaS
-intelligente, nommée BRVM·AI, qui exploite un système multi-agents basé
-sur CrewAI pour analyser en temps réel les données de la BRVM, prédire
-les tendances des instruments financiers cotés, évaluer automatiquement
-le risque de chaque titre, et fournir des recommandations
+intelligente, nommée BRVM·AI, qui exploite un système d'agents en deux
+couches (calculs batch sans LLM, puis un conseiller LLM doté d'outils)
+pour analyser les données de la BRVM, prévoir la volatilité des
+instruments financiers cotés, évaluer automatiquement le risque de
+chaque titre, et fournir des recommandations
 d'investissement personnalisées via un conseiller financier
 conversationnel propulsé par un Large Language Model (LLM).
 
@@ -113,9 +139,10 @@ conversationnel propulsé par un Large Language Model (LLM).
     marché BRVM (cours OHLCV, volumes, capitalisations, dividendes,
     informations corporate).
 
--   Entraîner des modèles de prédiction de séries temporelles
-    financières (LSTM, Prophet, XGBoost) sur l'historique complet des
-    titres BRVM.
+-   Entraîner des modèles de prévision de la volatilité et du risque
+    (volatilité réalisée, GARCH, fourchettes par quantiles) sur
+    l'historique complet des titres BRVM. La prédiction de cours
+    directionnelle n'est pas un objectif v1 (spike ML du 03/08/2026).
 
 -   Implémenter un agent de scoring de risque multicritères (volatilité,
     liquidité, ratio de Sharpe, Value-at-Risk, beta sectoriel).
@@ -139,11 +166,13 @@ conversationnel propulsé par un Large Language Model (LLM).
 ### **1.3.1 Périmètre inclus (In-Scope)**
 
 -   Ingestion de données BRVM : cours boursiers (actions et
-    obligations), indices BRVM-30 et BRVM-Composite, volumes d'échange,
-    annonces corporate.
+    obligations), indices BRVM-30, BRVM-Composite, Prestige, Principal
+    et sectoriels (nomenclature 2025), volumes d'échange, avis et
+    annonces corporate, fondamentaux et dividendes.
 
--   Modèles prédictifs sur tous les titres de la cote BRVM (47 actions
-    cotées au compartiment Actions, marché Obligations).
+-   Prévision de volatilité et de risque, avec scénarios en
+    fourchettes, sur tous les titres de la cote BRVM (actions et
+    obligations).
 
 -   Scoring de risque automatisé par titre et par portefeuille simulé.
 
@@ -160,8 +189,8 @@ conversationnel propulsé par un Large Language Model (LLM).
 
 -   API REST + WebSocket pour intégration tierce.
 
--   Authentification multi-tenant avec plans d'abonnement (Starter, Pro,
-    Enterprise).
+-   Authentification multi-tenant, autorisations fines (OpenFGA) et
+    plans d'abonnement (Starter, Pro, Enterprise).
 
 ### **1.3.2 Périmètre exclu (Out-of-Scope) — Version 1.0**
 
@@ -175,6 +204,9 @@ conversationnel propulsé par un Large Language Model (LLM).
 
 -   Trading algorithmique automatisé (les décisions d'investissement
     restent à la charge de l'utilisateur).
+
+-   Prédiction de cours directionnelle (J+1, J+7, J+30) : elle ne bat
+    pas la marche aléatoire au pas journalier (spike ML du 03/08/2026).
 
 -   Gestion comptable ou fiscale des portefeuilles.
 
@@ -190,36 +222,58 @@ humaine, avec une fréquence paramétrable selon le type de données.
 |------------|------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------|----------------|
 | **ID**     | **Fonctionnalité**                                                                                                                                         | **Priorité** | **Complexité** |
 | **F01-01** | Cotations de séance : poll de la page BRVM (intra-séance) + Bulletin Officiel de la Cote quotidien (source de référence)                                   | MUST         | Haute          |
-| **F01-02** | Historique OHLCV : clôtures fiables depuis 1998, OHLC complet depuis \~2014 (backfill dépôt public + Sika Finance)                                         | MUST         | Moyenne        |
-| **F01-03** | Ingestion des annonces corporate (dividendes, AGE, résultats)                                                                                              | MUST         | Moyenne        |
-| **F01-04** | Normalisation et validation des données (détection d'anomalies)                                                                                            | MUST         | Haute          |
+| **F01-02** | Historique OHLCV : clôtures fiables depuis 1998, OHLC complet depuis \~2014 (backfill dépôt public harzat/brvm-data-public + Sika Finance). À l'ingestion du dépôt public, inverser « Plus bas » et « Ouverture » sur les lignes dont la variation est écrite avec un point décimal (depuis 2019) | MUST | Moyenne |
+| **F01-03** | Ingestion des avis et annonces corporate : dividendes (brut, net, détachement, paiement), AG, états financiers, notations, fractionnements, suspensions (≈ 7 500 avis BRVM depuis 1996, PDF archivés) | MUST | Moyenne |
+| **F01-04** | Normalisation et validation des données : règles de rejet documentées (jour férié, copie exacte de la veille, pointe isolée > 25 % qui revient aussitôt), contrôle OHLC (ouverture et clôture dans la fourchette haut-bas), journal des lignes écartées | MUST | Haute |
 | **F01-05** | Données obligations : coupon, échéance, fréquence (BOC) ; duration calculée en interne ; notation Bloomfield/WARA (28 corporate) + rating pays (souverain) | MUST         | Haute          |
 | **F01-06** | Flux RSS d'actualités économiques UEMOA (Ecofin, AFP, Reuters)                                                                                             | SHOULD       | Faible         |
-| **F01-07** | Détection et correction des splits/ajustements de capital                                                                                                  | SHOULD       | Haute          |
+| **F01-07** | Détection et ajustement des fractionnements, attributions gratuites et dividendes exceptionnels à partir des avis BRVM (ex. SONATEL 10 pour 1 au 26/10/2026), signalés sur les graphiques | MUST | Haute |
 | **F01-08** | Export des données brutes en CSV/JSON via API                                                                                                              | COULD        | Faible         |
+| **F01-09** | Score de fiabilité des données par titre (0 à 100) : pénalités pour cours absent, dernier cours ancien, historique court, séances sans volume, cours figés, dividende non confirmé ; « fragile » sous 60 | MUST | Moyenne |
+| **F01-10** | Fondamentaux par titre : BNPA, PER, chiffre d'affaires, résultat net, dividende, nombre de titres, flottant, exercice de référence | MUST | Moyenne |
+| **F01-11** | Statut de cotation : suspensions, reprises, radiations, nouvelles admissions | MUST | Faible |
+| **F01-12** | État des données : date de dernière mise à jour et couverture de chaque jeu, contrôlées chaque jour | SHOULD | Faible |
 
-**Sources de données (révision v1.1) — trois sources vérifiées le
-21/07/2026 :**
+**Sources de données (révision v1.2) — vérifiées le 18/12/2026 :**
 
 • Bulletin Officiel de la Cote (PDF quotidien BRVM) : source de
 référence, cohérence vérifiée 1033/1033. La page HTML n'est utilisée
 qu'en intra-séance, avec recalcul systématique des champs dérivés.
 
-• Dépôt public brvm-data-public : backfill historique (clôtures depuis
-1998), concordance 147/147 vs BOC.
+• Dépôt public harzat/brvm-data-public (alimente BRVMetrics, mis à jour
+chaque soir) : remplace l'ancien dépôt de backfill, qui ne répondait
+plus le 18/12/2026. Contenu : 48 CSV d'actions (depuis 2006), 18 CSV
+d'indices, fondamentaux, dividendes, 7 494 avis BRVM, suspensions,
+journal des lignes de cours écartées. Défauts connus : colonnes « Plus
+bas » et « Ouverture » inversées depuis 2019 (80 523 lignes),
+fractionnement SONATEL de 2026 non ajusté, indices en clôture seule.
+Source secondaire : le BOC fait foi en cas d'écart.
 
-• Sika Finance (API) : complément OHLC (haut/bas) et secours. Flottant
-par société via les fiches émetteurs officielles BRVM.
+• Sika Finance : complément OHLC (haut/bas), fondamentaux et secours,
+uniquement par des accès publics et documentés.
 
-Sources tierces non officielles : la licence de rediffusion commerciale
-reste à traiter avant commercialisation.
+• Pages officielles BRVM : communiqués des émetteurs, paiement de
+dividendes, cours des actions (délai 15 min), fiches émetteurs
+(flottant).
+
+**Licence (bloquant avant commercialisation)** : le dépôt public est
+publié pour l'analyse personnelle, la formation et la vérification. Les
+données de marché restent la propriété de la BRVM, de SikaFinance et de
+RicheBourse : toute offre payante exige un accord de rediffusion avec
+ces sources. Le code et les textes de BRVMetrics sont protégés : le
+projet reprend des principes publiés, pas leur code ni leurs textes.
 
 ## **2.2 Module Multi-Agents IA (F02)**
 
-Le cœur du système est constitué de cinq agents spécialisés orchestrés
-par CrewAI. Chaque agent dispose d'un rôle, d'un ensemble d'outils,
-d'une mémoire propre et d'une logique de collaboration avec les autres
-agents.
+Le cœur du système est organisé en deux couches (révision v1.2, voir
+§4.3). La couche 1 est un batch du soir sans LLM : les agents
+Collecteur, Prédicteur, Risk Manager et Sentiment sont des modules
+Python déterministes et testables, enchaînés par le planificateur
+taskiq après la publication du BOC. La couche 2 est un seul agent
+conversationnel, le Conseiller : un graphe LangGraph autour d'un LLM
+(Claude Haiku 5.5) qui appelle des outils pour lire les résultats déjà
+calculés et vérifiés. Le LLM ne calcule aucun
+chiffre lui-même.
 
 ### **2.2.1 Agent Collecteur (F02-A1)**
 
@@ -230,36 +284,55 @@ consommables par les autres agents.
 
 -   Normalise les cours en FCFA et en USD (taux de change BCEAO).
 
--   Calcule les indicateurs techniques de base : RSI, MACD, Bollinger
-    Bands, moyennes mobiles EMA 20/50/200.
+-   Calcule les indicateurs techniques avec des réglages publiés : RSI
+    14, MACD 12/26/9, Bollinger 20 ± 2 écarts-types, stochastique 14/3,
+    moyennes mobiles EMA 20/50/200, Z-score sur 252 séances, ADX 14,
+    ATR 14, OBV. Les indicateurs fondés sur la fourchette haut-bas (ATR,
+    stochastique) ne sont calculés que sur les séances à OHLC fiable.
+    Résultats rangés dans la collection indicators.
 
--   Détecte les valeurs aberrantes et applique une imputation
-    automatique.
+-   Détecte les valeurs aberrantes et les écarte sans imputation
+    silencieuse : chaque ligne écartée ou corrigée est journalisée avec
+    son motif.
+
+-   Calcule chaque soir le score de fiabilité des données par titre
+    (F01-09), transmis aux autres agents.
 
 -   Publie les données normalisées vers Redis et la base, consommées par
     les autres agents.
 
-### **2.2.2 Agent Prédicteur (F02-A2)**
+### **2.2.2 Agent Prédicteur (F02-A2) — réorienté volatilité (v1.2)**
 
-Rôle : Générer des prédictions de cours à court (J+1), moyen (J+7) et
-long terme (J+30) pour chaque titre coté. Utilise un ensemble de modèles
-complémentaires pour réduire le biais de chaque approche individuelle.
+Rôle : Prévoir la volatilité et le risque de chaque titre à 5, 20 et 60
+séances, et produire des scénarios en fourchettes. La prédiction de
+cours directionnelle est retirée de la v1 : le spike ML du 03/08/2026
+montre qu'elle ne bat pas la marche aléatoire au pas journalier (skill
+−0,022 ; précision directionnelle 52,5 % contre 52,8 % pour la classe
+majoritaire). BRVMetrics a fait le même constat et retiré sa projection
+ARIMA.
 
--   Modèle LSTM bidirectionnel pour la capture des dépendances
-    temporelles longues.
+-   Volatilité réalisée et modèle GARCH(1,1) par titre, avec repli sur
+    la volatilité historique pour les titres peu liquides.
 
--   Prophet (Meta) pour la décomposition saisonnière et les effets
-    calendaires (fermetures BRVM, jours fériés UEMOA).
+-   Fourchettes de prix par quantiles (5 %, 50 %, 95 %) dérivées de la
+    volatilité prévue, présentées comme scénarios, jamais comme cible
+    de cours.
 
--   XGBoost avec features engineered (indicateurs techniques, volumes,
-    sentiment score).
+-   Métriques de succès : calibration des fourchettes (taux de
+    couverture observé proche du niveau annoncé) et gain de la
+    prévision de volatilité face à la volatilité historique simple. Le
+    critère « RMSE < 5 % sur J+1 » est abandonné : la marche aléatoire
+    l'atteint déjà sur 44 titres sur 47.
 
--   Ensemble model : moyenne pondérée des prédictions par performance
-    historique (RMSE rolling).
+-   La volatilité prévue alimente le Safety Score et l'alerte de
+    dégradation de risque (F04-03).
 
--   Intervalle de confiance à 80% et 95% pour chaque prédiction.
+-   Réentraînement hebdomadaire automatique et suivi de la calibration.
 
--   Réentraînement hebdomadaire automatique des modèles.
+-   Re-test possible d'une prédiction directionnelle sur d'autres
+    horizons (hebdomadaire, mensuel) ou avec des données exogènes
+    (sentiment, fondamentaux, dividendes), sur les titres liquides
+    uniquement.
 
 ### **2.2.3 Agent Risk Manager (F02-A3)**
 
@@ -274,9 +347,26 @@ Attribuer un score de sûreté global (Safety Score) de 0 à 100.
 | **Ratio de Sharpe**          | (Rendement − Taux sans risque BCEAO) / Volatilité                                  | 20 %            |
 | **Value-at-Risk 95 %**       | Perte maximale journalière avec 95 % de confiance (méthode historique)             | 15 %            |
 | **Maximum Drawdown**         | Perte maximale de pic à creux sur fenêtre glissante 252j                           | 15 %            |
-| **Liquidité (Volume moyen)** | Volume échangé / Capitalisation flottante × 100                                    | 15 %            |
+| **Liquidité**                | Composite : valeur moyenne échangée 50 % (échelle logarithmique de 10 000 FCFA à 50 M FCFA), fréquence de cotation 30 %, écart implicite haut-bas 20 % ; rotation du flottant en complément | 15 % |
 | **Beta sectoriel**           | Sensibilité au BRVM-30 sur 1 an glissant (indice depuis 2023 ; fallback Composite) | 10 %            |
-| **Score de sentiment**       | Impact moyen des news des 30 derniers jours (FinBERT)                              | 5 %             |
+| **Score de sentiment**       | Impact moyen des avis et des news des 30 derniers jours                            | 5 %             |
+
+**Règles de calcul (révision v1.2)** :
+
+-   Une dimension absente n'est pas comptée négativement : les poids
+    disponibles sont renormalisés et la fiabilité du score baisse.
+
+-   Les titres suspendus (F01-11) sont exclus du classement.
+
+-   Sous une fiabilité de 45, le score est affiché comme « lecture
+    incomplète » et le Conseiller ne s'en sert pas pour conclure.
+
+**Note des comptes (nouveau, v1.2)** : score fondamental de 0 à 100
+qui complète le Safety Score. Cinq critères à 20 % : rentabilité,
+croissance (40 % chiffre d'affaires, 60 % bénéfice), solidité, prix
+payé (PER), dividende. Comparaison à la médiane du secteur s'il compte
+au moins 5 sociétés, sinon à une catégorie plus large. Pas de note si
+les critères disponibles pèsent moins de 60 %.
 
 ### **2.2.4 Agent Sentiment (F02-A4)**
 
@@ -284,9 +374,10 @@ Rôle : Analyser l'impact des actualités économiques et financières sur
 les titres BRVM en utilisant le traitement naturel du langage (NLP) et
 un modèle FinBERT fine-tuné sur des corpus financiers francophones.
 
--   Collecte et indexation des articles de presse économique (Agence
-    Ecofin, Jeune Afrique Économie, Le Monde Afrique, journaux officiels
-    UMOA).
+-   Collecte et indexation des avis officiels BRVM (corpus principal :
+    états financiers, rapports d'activité, AG, notations, changements
+    de dirigeants) et des articles de presse économique (Agence Ecofin,
+    Jeune Afrique Économie, Le Monde Afrique, journaux officiels UMOA).
 
 -   Classification sentiment par article : positif / neutre / négatif
     avec score de confiance.
@@ -300,19 +391,41 @@ un modèle FinBERT fine-tuné sur des corpus financiers francophones.
 -   Génération d'alertes sur pics de sentiment négatif (seuil
     configurable).
 
+-   Critère d'acceptation : le score de sentiment d'un avis est évalué
+    contre le rendement du titre à J+1, J+5 et J+20, brut et relatif au
+    marché, sur l'historique des publications. Sans pouvoir explicatif
+    mesuré, il n'entre pas dans le Safety Score.
+
 ### **2.2.5 Agent Conseiller IA (F02-A5)**
 
 Rôle : Fournir un conseil financier personnalisé, pédagogique et
 contextuel via une interface conversationnelle. C'est l'agent de
-front-office du système, visible de l'utilisateur final. Il agrège les
-outputs des quatre autres agents pour produire des recommandations
-cohérentes et expliquées.
+front-office du système, visible de l'utilisateur final. Il lit, par
+des outils, les résultats calculés par la couche 1 pour produire des
+réponses cohérentes et expliquées.
+
+-   Outils en lecture seule : scores\_risque(filtre) sur risk\_scores ;
+    fiche\_titre(ticker) et obligations() via l'API REST ;
+    dividendes(ticker) ; avis(ticker, période) ; recherche\_docs(question)
+    pour le RAG Qdrant ; profil\_utilisateur() pour la mémoire LangMem.
+
+-   Modèle : Claude Haiku 5.5 (claude-haiku-5-5) en v1, via l'API
+    Anthropic, branché dans LangGraph par une couche d'abstraction (le
+    modèle se choisit par configuration). Migration prévue vers un
+    modèle open source auto-hébergé dès que le budget d'hébergement le
+    permet, à condition qu'il passe le banc d'évaluation du Conseiller
+    (§5.9).
+
+-   Chaque appel d'outil est autorisé par OpenFGA avec l'identité de
+    l'utilisateur : le Conseiller n'a jamais plus de droits que la
+    personne qui l'interroge.
 
 -   Interface chat avec streaming de réponses (SSE).
 
 -   RAG sur base de connaissances BRVM : règlements AMF-UMOA,
-    prospectus, rapports annuels, fiches techniques des 47 sociétés
-    cotées.
+    prospectus, rapports annuels, fiches techniques des sociétés
+    cotées, et PDF des avis officiels BRVM (≈ 7 400 documents, avec OCR
+    pour les anciens documents scannés).
 
 -   Mémoire long-terme par utilisateur via LangMem : mémorisation du
     profil de risque, des préférences, des titres en portefeuille et de
@@ -327,6 +440,10 @@ cohérentes et expliquées.
 -   Refus explicite de conseil d'investissement direct conforme à la
     réglementation AMF-UMOA.
 
+-   Chaque chiffre cité provient d'un outil et porte sa source et sa
+    date. Quand la fiabilité des données d'un titre est inférieure à
+    45, le Conseiller répond « lecture incomplète » au lieu de conclure.
+
 ## **2.3 Module Dashboard & Visualisation (F03)**
 
 |            |                             |                                                                              |
@@ -335,11 +452,15 @@ cohérentes et expliquées.
 | **F03-01** | Cours temps réel            | Affichage live des cours avec délai &lt; 5 min, variation jour, volume       |
 | **F03-02** | Graphiques OHLCV            | Graphiques candlestick interactifs avec indicateurs techniques superposables |
 | **F03-03** | Classement Safety Score     | Classement des titres du plus sûr au plus risqué avec score et indicateurs   |
-| **F03-04** | Prédictions visuelles       | Courbes de prédiction J+1/J+7/J+30 avec intervalles de confiance             |
+| **F03-04** | Scénarios de risque         | Volatilité prévue et fourchettes de prix à 5, 20 et 60 séances, présentées comme scénarios et non comme prévisions de cours |
 | **F03-05** | Portefeuille simulé         | Simulation de portefeuille avec P&L, allocation sectorielle, performance     |
 | **F03-06** | Heatmap sectorielle         | Vue matricielle de la performance par secteur et par titre                   |
 | **F03-07** | Flux d'actualités           | Feed temps réel d'actualités économiques avec score de sentiment associé     |
 | **F03-08** | Tableau de bord obligations | Courbe des taux, YTM, duration, notation AMF par émetteur                    |
+| **F03-09** | Calendrier des dividendes   | Dividendes brut et net, dates de détachement et de paiement, rendement, lien vers l'avis BRVM |
+| **F03-10** | Réaction aux publications   | Rendement du titre à J+1, J+5 et J+20 après chaque publication, brut et relatif au marché |
+| **F03-11** | Méthodologie et état des données | Page publique versionnée (poids, seuils, limites) et fraîcheur de chaque jeu de données |
+| **F03-12** | Simulation historique       | Backtest exécuté à l'ouverture suivante avec frais SGI réels, comparé à « acheter et conserver » et à 100 trajectoires aléatoires |
 
 ## **2.4 Module Alertes (F04)**
 
@@ -351,7 +472,8 @@ cohérentes et expliquées.
 | **F04-03** | Alerte dégradation score de risque        | Email + Push       |
 | **F04-04** | Alerte pic de sentiment négatif           | Push               |
 | **F04-05** | Digest hebdomadaire des performances      | Email              |
-| **F04-06** | Alerte annonce corporate (dividende, AGE) | Email + Push       |
+| **F04-06** | Alerte annonce corporate (dividende, AGE, détachement à J-5, suspension de cotation) | Email + Push |
+| **F04-07** | Alerte qualité des données (titre passé sous le seuil de fiabilité) | Interne (équipe) |
 
 **⚠️ À arbitrer avec le juriste (révision v1.1) : l'alerte F04-02 «
 signal achat/vente suggéré » peut constituer un conseil en
@@ -359,18 +481,37 @@ investissement au sens AMF-UMOA, en tension avec le refus explicite de
 conseil direct (§2.2.5). Décision en attente — envisager une
 reformulation en « signal informatif » ou un retrait en v1.**
 
+**Garde-fous de signal (révision v1.2)** : quelle que soit la décision
+sur F04-02, un signal d'entrée favorable est neutralisé si le RSI 14
+dépasse 70, si le Z-score sur 252 séances dépasse 2,2 ou si la hausse
+sur un mois dépasse 25 %. Une phase de cycle n'est affichée qu'à sa
+deuxième séance consécutive.
+
 ## **2.5 Module SaaS & Abonnements (F05)**
 
 |                         |                       |                            |                            |
 |-------------------------|-----------------------|----------------------------|----------------------------|
 | **Fonctionnalité**      | **Starter (Gratuit)** | **Pro (19 000 FCFA/mois)** | **Enterprise (Sur devis)** |
 | **Cours temps réel**    | Délai 15 min          | Délai &lt; 5 min           | Temps réel                 |
-| **Prédictions IA**      | 3 titres/jour         | Illimité                   | Illimité + API             |
+| **Scénarios de risque** | 3 titres/jour         | Illimité                   | Illimité + API             |
 | **Chat Conseiller IA**  | 20 messages/mois      | Illimité                   | LLM privé                  |
 | **Alertes**             | 2 alertes             | Illimité                   | Illimité + Webhook         |
 | **Portefeuille simulé** | 1 portefeuille        | 5 portefeuilles            | Illimité                   |
 | **Export données**      | Non                   | CSV/JSON                   | API REST complète          |
 | **Support**             | Communauté            | Email 48h                  | Dédié SLA 4h               |
+
+**Gestion des droits et des abonnements (révision v1.2)** : plans et
+fonctionnalités sont modélisés dans OpenFGA (§5.8). Une organisation
+souscrit à un plan ; chaque fonctionnalité du tableau (cours temps réel,
+Conseiller, scénarios de risque, alertes, export, API, webhook) est
+rattachée aux plans qui l'incluent, et l'accès d'un membre découle de
+l'abonnement de son organisation. La date de fin d'abonnement est portée
+par une condition OpenFGA : un abonnement expiré coupe l'accès sans
+traitement manuel. Les quotas chiffrés (20 messages/mois, 3 titres/jour,
+2 alertes) sont comptés hors d'OpenFGA, par des compteurs Redis par
+organisation et par période. Le paiement reste chez un prestataire
+(mobile money et carte, à choisir) dont le webhook crée, prolonge ou
+supprime l'abonnement dans OpenFGA.
 
 # **3. BESOINS NON FONCTIONNELS**
 
@@ -382,7 +523,7 @@ reformulation en « signal informatif » ou un retrait en v1.**
 | **Latence API REST (P95)**                        | &lt; 200 ms                       | Prometheus + Grafana   |
 | **Latence WebSocket (cours live)**                | &lt; 500 ms end-to-end            | Tests de charge Locust |
 | **Temps de réponse Agent Conseiller (streaming)** | Premier token &lt; 1 s            | Mesure SSE côté client |
-| **Prédiction batch (47 titres)**                  | &lt; 30 s (exécution journalière) | Celery task monitoring |
+| **Prévision de volatilité (48 titres)**           | &lt; 30 s (exécution journalière) | Métriques taskiq (Prometheus) |
 | **Chargement initial dashboard**                  | &lt; 2 s (LCP)                    | Lighthouse CI          |
 | **Disponibilité (SLA)**                           | 99,5 % mensuel                    | UptimeRobot            |
 
@@ -408,8 +549,14 @@ horizons temporels :
     les données sensibles au repos (profils utilisateurs, historiques de
     portefeuille).
 
--   Isolation multi-tenant : Row-Level Security (RLS) en base de
-    données. Chaque tenant ne peut accéder qu'à ses propres données.
+-   Autorisations (AuthZ) : contrôle fin par relations (ReBAC) avec
+    OpenFGA, vérifié à chaque requête API et à chaque appel d'outil du
+    Conseiller (§6.1.3).
+
+-   Isolation multi-tenant : hiérarchie organisation → équipes →
+    utilisateurs modélisée dans OpenFGA, doublée d'un filtre tenant\_id
+    systématique en base (défense en profondeur). Chaque tenant ne peut
+    accéder qu'à ses propres données.
 
 -   Protection API : Rate limiting par IP et par token (Nginx + Redis).
     Protection contre les attaques DDoS via Cloudflare.
@@ -454,15 +601,15 @@ permet une évolution incrémentale sans refactoring global.
 |--------------------|-------------------------------------------------------------------|----------------------------------------------|
 | **Couche**         | **Composants**                                                    | **Rôle**                                     |
 | **L1 — Ingestion** | Parser BOC (pdfplumber), Scraper fiches sociétés, Parser flux RSS | Collecte et publication des données brutes   |
-| **L2 — Agents IA** | CrewAI Orchestrator, 5 Agents spécialisés, LangMem                | Intelligence, prédiction, conseil            |
+| **L2 — Agents IA** | Couche 1 : batch du soir taskiq (Collecteur, Prédicteur, Risk Manager, Sentiment) ; couche 2 : Conseiller LangGraph + Claude Haiku 5.5, LangMem | Calculs vérifiés, prévision de risque, conseil |
 | **L3 — Mémoire**   | Qdrant (vecteurs), MongoDB (documents), Redis (cache)             | Persistance, recherche sémantique, état      |
-| **L4 — API**       | FastAPI, Celery, WebSocket Gateway, Auth Service                  | Exposition des services, orchestration async |
+| **L4 — API**       | FastAPI, taskiq, WebSocket Gateway, Auth (JWT/OAuth2) + OpenFGA (AuthZ) | Exposition des services, tâches async, autorisations |
 | **L5 — Frontend**  | Next.js 14, TradingView, Recharts, Chat UI                        | Interface utilisateur, visualisation         |
 
 ## **4.2 Flux de données (batch quotidien + temps réel léger)**
 
 La couche d'ingestion fonctionne en batch quotidien piloté par un
-ordonnanceur (cron / Celery beat) : téléchargement et parsing du
+ordonnanceur (planificateur taskiq) : téléchargement et parsing du
 Bulletin Officiel de la Cote (source de référence), backfill historique
 (dépôt public + Sika Finance), puis persistance en base (MongoDB /
 PostgreSQL). Le cache Redis (clés + pub/sub) assure la diffusion temps
@@ -472,35 +619,66 @@ réel léger vers le dashboard et les agents. Le débit réel mesuré (\~1
 réintroductible si un besoin de replay ou de multi-consommateurs émerge
 en phase de maturité (§3.2).
 
-## **4.3 Architecture Multi-Agents (CrewAI)**
+## **4.3 Architecture des agents en deux couches (révision v1.2)**
 
-Le système multi-agents est conçu selon le pattern Hierarchical Process
-de CrewAI, dans lequel un agent Manager (l'Orchestrateur) délègue les
-tâches aux agents spécialisés en fonction du contexte de la requête
-utilisateur et de l'état du marché. Les agents partagent une mémoire
-commune via Qdrant et disposent chacun d'une mémoire individuelle
-épisodique.
+Le système sépare les calculs du langage. Le LLM ne calcule rien
+lui-même : il lit des résultats déjà calculés, vérifiés et datés. Ce
+choix remplace le Hierarchical Process de CrewAI prévu en v1.1. Il est
+plus rapide (premier token en moins d'1 s, §3.1), moins cher et plus
+simple à déboguer qu'une hiérarchie d'agents. La couche 2 est
+orchestrée par LangGraph : un graphe d'états explicite (droits, outils,
+contrôle des chiffres, réponse) plutôt qu'une délégation libre entre
+agents. D'autres nœuds ou sous-graphes pourront s'y ajouter si un
+besoin réel apparaît.
 
-### **4.3.1 Flux de traitement d'une requête utilisateur**
+### **4.3.1 Couche 1 : batch du soir, sans LLM**
+
+Chaîne de tâches lancée chaque soir après la publication du BOC par le
+planificateur taskiq (broker Redis) :
+
+1\. Collecteur : ingestion du BOC et des sources secondaires,
+validation, score de fiabilité (F01-09), indicateurs techniques dans la
+collection indicators.
+
+2\. Prédicteur : prévision de volatilité et fourchettes (§2.2.2).
+
+3\. Risk Manager : Safety Score et note des comptes dans risk\_scores.
+
+4\. Sentiment : score par titre à partir des avis et de la presse
+(§2.2.4).
+
+5\. Fin de chaîne : événement Redis « données prêtes » pour le
+dashboard et les alertes.
+
+Chaque étape est un module Python testable qui lit et écrit MongoDB.
+L'enchaînement est écrit dans une tâche parente qui appelle les étapes
+dans l'ordre ; chaque tâche est idempotente (clé titre + date) pour
+pouvoir être relancée.
+Une étape en échec bloque la publication des résultats du jour et
+déclenche une alerte interne.
+
+### **4.3.2 Couche 2 : flux d'une requête utilisateur**
 
 1\. L'utilisateur envoie une question via l'interface chat (ex : «
 Quelles sont les 5 obligations les plus sûres en ce moment ? »).
 
-2\. L'Orchestrateur CrewAI analyse l'intention et décompose la tâche en
-sous-tâches : collecte des scores de risque actuels (Agent Risk Manager)
-+ récupération des cours obligations (Agent Collecteur) + génération de
-la réponse (Agent Conseiller).
+2\. Le graphe LangGraph vérifie d'abord les droits et le quota de
+l'utilisateur (OpenFGA, compteur Redis), puis le LLM (Claude Haiku 5.5)
+choisit les outils à appeler : ici obligations() puis scores\_risque().
 
-3\. Chaque agent exécute sa sous-tâche avec ses outils dédiés, publie
-son résultat dans le contexte partagé CrewAI.
+3\. Les outils renvoient des données datées et sourcées, avec leur
+score de fiabilité.
 
-4\. L'Agent Conseiller synthétise les résultats, consulte la mémoire
-LangMem de l'utilisateur pour personnaliser la réponse, effectue une
-recherche RAG dans Qdrant si nécessaire, et génère la réponse en
-streaming.
+4\. Le Conseiller consulte la mémoire LangMem de l'utilisateur,
+effectue une recherche RAG dans Qdrant si nécessaire, et rédige la
+réponse en citant uniquement les chiffres des outils. Un nœud de
+contrôle vérifie, avant l'envoi, que chaque chiffre cité figure dans un
+résultat d'outil.
 
-5\. La réponse est envoyée au frontend via SSE, et la mémoire LangMem
-est mise à jour avec le nouveau tour de conversation.
+5\. La réponse est envoyée au frontend en streaming (SSE) avec
+l'avertissement légal ; la mémoire LangMem est mise à jour et l'état
+de la conversation est sauvegardé par le checkpointer LangGraph
+(MongoDB).
 
 ## **4.4 Modèle de données**
 
@@ -519,6 +697,13 @@ est mise à jour avec le nouveau tour de conversation.
 | **agent\_logs**       | Journal des décisions et raisonnements des agents (observabilité)    | timestamp + agent\_id    |
 | **alerts**            | Alertes configurées par utilisateur et historique des déclenchements | user\_id + alert\_id     |
 | **knowledge\_docs**   | Documents indexés dans la base de connaissances (métadonnées)        | doc\_id + source         |
+| **ohlcv\_daily**      | Historique OHLCV long (dépôt public), lignage vers le CSV archivé dans MinIO | ticker + date (unique) |
+| **indices\_daily**    | Séries des indices de marché et sectoriels                           | code + date (unique)     |
+| **indicators**        | Indicateurs techniques calculés par le batch du soir                 | ticker + date            |
+| **fundamentals**      | Fondamentaux par titre et par exercice                               | ticker + exercice        |
+| **dividends**         | Dividendes brut et net, dates de détachement et de paiement          | ticker + exercice        |
+| **corporate\_events** | Avis officiels BRVM classés (catégorie, date, lien PDF)              | ticker + published\_at   |
+| **data\_quality**     | Score de fiabilité par titre et journal des lignes écartées ou corrigées | ticker + date        |
 
 # **5. BENCHMARK ET CHOIX TECHNOLOGIQUES**
 
@@ -541,12 +726,13 @@ collaborent, partagent le contexte et gèrent les erreurs.
 | **Intégration outils custom** | Excellente ✅     | Excellente     | Bonne                      | Moyenne       |
 | **Coût (open-source)**        | Gratuit ✅        | Gratuit ✅      | Gratuit ✅                  | Gratuit ✅     |
 
-*✅ Choix retenu : CrewAI. Sa logique role-based (chaque agent a un rôle,
-un objectif et des outils définis) s'aligne parfaitement avec
-l'architecture de nos 5 agents spécialisés. Sa simplicité relative (vs
-LangGraph) accélère le développement initial sans sacrifier la
-puissance, et son processus hiérarchique natif répond exactement au
-besoin d'un orchestrateur délégant aux sous-agents.*
+*Révision v1.2 : choix retenu, LangGraph, pour la couche 2. Son graphe
+d'états explicite convient à un Conseiller unique dont les étapes sont
+connues (droits, appels d'outils, contrôle des chiffres, réponse). Il
+apporte le streaming, la reprise des conversations par checkpointer
+(MongoDB) et s'intègre nativement à LangMem. La couche 1 reste un batch
+taskiq sans LLM (§4.3). Choix v1.1, remplacé : CrewAI, dont le
+processus hiérarchique délègue librement entre agents.*
 
 ## **5.2 Mémoire long-terme des agents**
 
@@ -561,10 +747,14 @@ besoin d'un orchestrateur délégant aux sous-agents.*
 | **Maturité (2026)**              | Stable ✅              | Stable      | Stable              | N/A                 |
 
 *✅ Choix retenu : LangMem. Son intégration native avec LangChain
-(utilisé en sous-couche par CrewAI) et son support des mémoires
+(socle de LangGraph) et son support des mémoires
 épisodique et sémantique en font le choix le plus cohérent. La
 persistance vers Qdrant permet de mutualiser l'infrastructure
 vectorielle avec le RAG.*
+
+*Point de vigilance (décembre 2026) : la dernière version publiée de
+LangMem date d'octobre 2025 (0.0.30). Si le projet n'est plus maintenu,
+le store de mémoire long terme natif de LangGraph prend le relais.*
 
 ## **5.3 Base de données vectorielle (RAG)**
 
@@ -634,14 +824,99 @@ production.*
 | **XGBoost + Features**     | Interprétable, robuste, peu de données       | Ne capture pas la temporalité pure       | Haute ✅ (features techniques)      |
 | **ARIMA/SARIMA**           | Simple, interprétable                        | Hypothèse de stationnarité, limité       | Moyenne (baseline)                 |
 | **Transformer (PatchTST)** | State-of-the-art sur benchmarks              | Très gourmand en données et compute      | Faible en v1 (compute limité)      |
+| **GARCH(1,1) / volatilité réalisée** | Volatilité prévisible (regroupement des chocs), simple, interprétable | Ne prédit pas le sens du cours | Haute ✅ (Prédicteur v1.2) |
 
-*✅ Choix retenu : Ensemble LSTM + Prophet + XGBoost. Chaque modèle
-capture une dimension différente : LSTM pour la mémoire temporelle
-longue, Prophet pour la saisonnalité (fermetures BRVM, annonces de
-résultats trimestriels), XGBoost pour l'intégration des features
-techniques. La combinaison par moyenne pondérée (poids déterminés par
-RMSE rolling sur 30 jours) réduit la variance de chaque modèle
-individuel.*
+*Révision v1.2 : l'ensemble LSTM + Prophet + XGBoost pour la
+prédiction de cours est abandonné en v1 (spike ML du 03/08/2026 : aucun
+gain face à la marche aléatoire). Choix retenu : modèles de volatilité
+(volatilité réalisée, GARCH(1,1)) et fourchettes par quantiles, évalués
+sur leur calibration (§2.2.2). XGBoost reste disponible pour les
+re-tests sur d'autres horizons.*
+
+## **5.7 File de tâches et planification (révision v1.2)**
+
+| **Critère**                 | **taskiq**                                   | **Celery**                 |
+|-----------------------------|----------------------------------------------|----------------------------|
+| **Async natif (asyncio)**   | Oui ✅                                        | Partiel                    |
+| **Intégration FastAPI**     | taskiq-fastapi, dépendances partagées ✅      | Manuelle                   |
+| **Brokers**                 | Redis, RabbitMQ, NATS, Kafka ✅               | Redis, RabbitMQ, SQS       |
+| **Planification**           | Planificateur intégré (sources Redis) ✅      | Celery beat                |
+| **Typage**                  | Complet ✅                                    | Partiel                    |
+| **Maturité**                | Version 0.x (0.13, septembre 2026)           | Très mature ✅              |
+| **Supervision**             | Middleware Prometheus                        | Flower ✅                   |
+
+*✅ Choix retenu : taskiq, avec le broker Redis (taskiq-redis) déjà
+présent dans la stack. Il garde tout le backend en asynchrone, de
+FastAPI aux tâches. Risque : bibliothèque encore en 0.x ; versions
+épinglées, tâches idempotentes et enchaînement des étapes écrit dans
+notre code plutôt que dans des extensions peu maintenues.*
+
+## **5.8 Autorisations, multi-tenant et abonnements : OpenFGA (révision v1.2)**
+
+*✅ Choix retenu : OpenFGA, moteur d'autorisation par relations (ReBAC,
+inspiré de Google Zanzibar, projet de la CNCF), auto-hébergé avec une
+base PostgreSQL, appelé par le SDK Python openfga-sdk.*
+
+Types du modèle d'autorisation :
+
+-   user : un compte. Un particulier reçoit une organisation
+    personnelle, pour un seul modèle B2C et B2B.
+
+-   organization : owner, admin, member ; relation parent vers une
+    organisation mère, pour la hiérarchie multi-tenant (ex. une SGI
+    partenaire et ses clients, un groupe et ses filiales). Les droits
+    d'admin descendent vers les organisations filles.
+
+-   team : membres et organisation de rattachement.
+
+-   plan : subscriber (une organisation), avec une condition
+    d'expiration de l'abonnement (current\_time < expires\_at).
+
+-   feature : plans associés ; l'accès d'un utilisateur découle de
+    l'abonnement de son organisation à l'un de ces plans.
+
+-   portfolio, alert, watchlist, conversation, api\_key : owner, editor,
+    viewer et organisation de rattachement.
+
+Ce qu'OpenFGA ne fait pas : l'authentification (JWT et OAuth2
+inchangés), le comptage des quotas (compteurs Redis) et le paiement
+(prestataire externe, §2.5).
+
+## **5.9 Modèle de langage du Conseiller (révision v1.2)**
+
+*✅ Choix retenu en v1 : Claude Haiku 5.5 (claude-haiku-5-5), par l'API
+Anthropic. Contexte d'1 million de tokens, appel d'outils, streaming,
+mise en cache du prompt. Tarif public en décembre 2026 : 0,10 $ par
+million de tokens en entrée et 0,50 $ en sortie, pour les prompts
+jusqu'à 100 000 tokens (0,50 $ et 2,50 $ au-delà).*
+
+-   Coût estimé : 0,1 à 0,3 centime de dollar par message, soit moins de
+    2 FCFA (hypothèse : 8 000 tokens en entrée, 1 000 à 4 000 en
+    sortie, raisonnement compris). Prompt système et définitions
+    d'outils mis en cache ; plafond de consommation par plan.
+
+-   Réglages : raisonnement adaptatif avec un effort bas ou moyen selon
+    le type de question.
+
+-   Portabilité : le modèle se choisit par configuration dans LangGraph.
+    Prompts et outils restent au format standard ; les fonctions
+    propres à Anthropic (mise en cache) passent par un adaptateur.
+
+-   Cible de migration : un modèle open source auto-hébergé sur GPU,
+    servi par vLLM (API compatible OpenAI). Il sert aussi l'offre
+    Enterprise « LLM privé ».
+
+-   Critère de migration : le banc d'évaluation du Conseiller (questions
+    de référence BRVM, exactitude des chiffres cités, respect des
+    garde-fous et du refus de conseil, bons appels d'outils, latence).
+    On migre seulement si le modèle open source atteint le même niveau
+    et si le coût GPU est inférieur à la facture API.
+
+-   Données : les questions des utilisateurs partent vers l'API
+    Anthropic. Aucune donnée personnelle inutile dans les prompts
+    (identifiant pseudonymisé), mention dans la politique de
+    confidentialité, conditions de traitement des données d'Anthropic
+    vérifiées avant la bêta.
 
 # **6. SÉCURITÉ, CONFORMITÉ ET GESTION DES RISQUES**
 
@@ -674,9 +949,27 @@ transversale et non comme une fonctionnalité additionnelle.
 -   Chiffrement au repos : AES-256-GCM pour les champs sensibles (mots
     de passe bcrypt, tokens, données financières personnelles).
 
--   Isolation des données multi-tenant : Row-Level Security PostgreSQL /
-    filtres MongoDB par tenant\_id. Un tenant ne peut physiquement pas
-    accéder aux données d'un autre.
+-   Isolation des données multi-tenant : filtre tenant\_id obligatoire
+    sur chaque requête MongoDB (Row-Level Security pour les tables
+    PostgreSQL), en complément d'OpenFGA. Un tenant ne peut
+    physiquement pas accéder aux données d'un autre.
+
+### **6.1.3 Autorisations (AuthZ) avec OpenFGA**
+
+-   Chaque route de l'API vérifie l'autorisation par un appel Check à
+    OpenFGA (dépendance FastAPI) ; les listes (portefeuilles, alertes,
+    conversations) passent par ListObjects.
+
+-   Le Conseiller appelle ses outils avec l'identité de l'utilisateur :
+    chaque outil revérifie les droits, si bien qu'une injection de
+    prompt ne peut pas élargir l'accès.
+
+-   Droits d'abonnement : accès aux fonctionnalités dérivé du plan de
+    l'organisation, avec expiration par condition (§2.5, §5.8).
+
+-   Modèle d'autorisation versionné dans le dépôt et testé en CI
+    (fga model test) ; chaque écriture de relation est inscrite dans les
+    audit logs.
 
 ## **6.2 Risques techniques et mitigations**
 
@@ -684,12 +977,17 @@ transversale et non comme une fonctionnalité additionnelle.
 |---------------------------------------------|-----------------|------------|---------------------------------------------------------------|
 | **Risque**                                  | **Probabilité** | **Impact** | **Mitigation**                                                |
 | **Indisponibilité du site BRVM (scraping)** | Haute           | Critique   | Cache Redis 24h + données de secours (Ecofin API)             |
-| **Dérive des modèles ML (concept drift)**   | Haute           | Élevé      | Monitoring RMSE rolling + réentraînement auto hebdomadaire    |
-| **Hallucination du LLM (conseiller)**       | Moyenne         | Élevé      | RAG obligatoire + disclaimer légal + garde-fous de prompt     |
+| **Dérive des modèles ML (concept drift)**   | Haute           | Élevé      | Suivi de la calibration des fourchettes + réentraînement auto hebdomadaire |
+| **Hallucination du LLM (conseiller)**       | Moyenne         | Élevé      | Chiffres issus uniquement des outils + RAG + disclaimer légal + garde-fous de prompt |
 | **Surcharge lors de l'ouverture BRVM**      | Moyenne         | Élevé      | Auto-scaling Kubernetes HPA + backpressure Redis              |
 | **Fuite de données utilisateurs**           | Faible          | Critique   | Chiffrement + audit logs + tests de pénétration annuels       |
 | **Obsolescence d'une dépendance critique**  | Moyenne         | Moyen      | Dépendances versionnées + Dependabot + architecture découplée |
 | **Conformité réglementaire AMF-UMOA**       | Faible          | Critique   | Clause de non-conseil juridique + consultation avocat fintech |
+| **Disparition ou erreur d'une source tierce** | Haute | Élevé | Archivage MinIO de chaque fichier, BOC comme source maître, contrôles de cohérence automatiques à l'ingestion (ex. colonnes inversées détectées le 18/12/2026) |
+| **Licence de rediffusion des données de marché** | Moyenne | Critique | Accords BRVM et SikaFinance avant l'offre payante, mention des sources, aucune reprise du code ou des textes de tiers |
+| **Dépendance au fournisseur du LLM (prix, disponibilité, conditions)** | Moyenne | Élevé | Modèle choisi par configuration dans LangGraph, banc d'évaluation, plan de migration vers un modèle open source auto-hébergé, plafonds de coût par plan |
+| **Erreur dans le modèle d'autorisation OpenFGA** | Faible | Critique | Tests du modèle en CI, revue de chaque changement, filtre tenant\_id en base en défense en profondeur |
+| **taskiq encore en version 0.x** | Moyenne | Moyen | Versions épinglées, tâches idempotentes, enchaînement dans notre code ; repli possible sur un autre gestionnaire de tâches |
 
 # **7. CONVENTIONS DE DÉVELOPPEMENT ET STRUCTURE DU PROJET**
 
@@ -703,11 +1001,11 @@ facilite le partage de types et de schémas entre les services.
 |-------------------------|---------------------------------------------|----------------------------------|
 | **Répertoire**          | **Contenu**                                 | **Technologie**                  |
 | **apps/api/**           | Backend FastAPI principal                   | Python 3.11 + FastAPI            |
-| **apps/agents/**        | Agents CrewAI et logique IA                 | Python + CrewAI + LangMem        |
-| **apps/ml/**            | Modèles prédictifs, notebooks, pipelines ML | Python + PyTorch + Prophet       |
+| **apps/agents/**        | Batch d'agents (couche 1) et Conseiller LangGraph (couche 2) | Python + taskiq + LangGraph + LangMem |
+| **apps/ml/**            | Modèles de volatilité, notebooks, pipelines ML | Python + statsmodels/arch + scikit-learn |
 | **apps/scraper/**       | Scrapers BRVM et parseurs flux              | Python + Playwright + pdfplumber |
 | **apps/web/**           | Frontend Next.js                            | TypeScript + Next.js 14          |
-| **apps/notifications/** | Service d'alertes multi-canal               | Python + Celery + Twilio         |
+| **apps/notifications/** | Service d'alertes multi-canal               | Python + taskiq + Twilio         |
 | **infra/**              | Infrastructure as Code                      | Terraform + Kubernetes + Helm    |
 | **infra/docker/**       | Dockerfiles et docker-compose               | Docker                           |
 | **shared/schemas/**     | Schémas Pydantic / Zod partagés             | Python + TypeScript              |
@@ -775,6 +1073,8 @@ courte
 
 -   docs(api): add OpenAPI examples for /predictions endpoint
 
+Ne signer aucun commit.
+
 # **8. STRATÉGIE DE TESTS ET DÉPLOIEMENT**
 
 ## **8.1 Pyramide de tests**
@@ -784,11 +1084,12 @@ courte
 | **Niveau**                 | **Outils**                                       | **Couverture cible**                        | **Responsable** |
 | **Tests unitaires**        | Pytest (Python), Jest (TS)                       | &gt; 80 % lignes critiques                  | Développeur     |
 | **Tests d'intégration**    | Pytest + testcontainers (MongoDB, Qdrant, Redis) | &gt; 60 %                                   | Développeur     |
-| **Tests des agents IA**    | Pytest + mocks LLM + golden datasets BRVM        | &gt; 70 % scénarios                         | Développeur IA  |
+| **Tests des agents IA**    | Pytest + mocks LLM + banc d'évaluation du Conseiller (golden datasets BRVM), rejoué à chaque changement de modèle ou de prompt | &gt; 70 % scénarios | Développeur IA  |
+| **Tests d'autorisation**   | fga model test (OpenFGA) + tests d'API par rôle et par plan | 100 % des relations du modèle | Lead dev        |
 | **Tests de performance**   | Locust (charge), k6 (stress)                     | SLA définis §3.1                            | DevOps          |
 | **Tests de sécurité**      | Bandit, Safety, OWASP ZAP                        | 0 vulnérabilité critique                    | Lead dev        |
 | **Tests E2E**              | Playwright                                       | Parcours critiques (login, chat, dashboard) | QA              |
-| **Tests de régression ML** | MLflow + métriques RMSE/MAE sur test set         | RMSE &lt; baseline − 5%                     | Data Scientist  |
+| **Tests de régression ML** | MLflow + calibration des fourchettes et erreur de volatilité | Couverture conforme au niveau annoncé ; volatilité meilleure que l'historique simple | Data Scientist  |
 
 ## **8.2 Pipeline CI/CD**
 
@@ -837,10 +1138,11 @@ déployé devant le frontend Next.js.
 | **Prometheus**    | Collecte de métriques               | Latence API, débit ingestion, RAM/CPU pods |
 | **Grafana**       | Dashboards de supervision           | SLA, alertes, tendances                    |
 | **Sentry**        | Suivi des erreurs applicatives      | Error rate, stack traces, sessions         |
-| **MLflow**        | Tracking des expériences ML         | RMSE, MAE, accuracy prédicteur par titre   |
-| **OpenTelemetry** | Traces distribuées                  | Span par agent CrewAI, latence RAG         |
+| **MLflow**        | Tracking des expériences ML         | Calibration des fourchettes, erreur de volatilité par titre |
+| **OpenTelemetry** | Traces distribuées                  | Span par étape du batch et par appel d'outil, latence RAG |
 | **UptimeRobot**   | Monitoring de disponibilité externe | Uptime %, temps de réponse                 |
-| **Celery Flower** | Monitoring des tâches async         | Queue length, task failure rate            |
+| **Prometheus (taskiq)** | Monitoring des tâches async         | Durée et échecs par tâche, longueur de file |
+| **Coût LLM**      | Suivi de la consommation de tokens  | Tokens et coût par plan, par organisation et par jour |
 
 # **9. FEUILLE DE ROUTE DE DÉVELOPPEMENT**
 
@@ -851,10 +1153,10 @@ déployé devant le frontend Next.js.
 | **Phase**                   | **Durée**  | **Objectif principal**                            | **Livrable clé**                            |
 | **Phase 0 — Setup**         | 2 semaines | Infrastructure, environnements, monorepo          | Docker Compose fonctionnel, CI/CD actif     |
 | **Phase 1 — Data Pipeline** | 6 semaines | Ingestion BRVM complète et fiable                 | Ingestion + MongoDB + Scraper opérationnels |
-| **Phase 2 — Agents Core**   | 8 semaines | Agents Collecteur, Prédicteur, Risk Manager       | Prédictions J+1 sur 47 titres, Safety Score |
-| **Phase 3 — Conseiller IA** | 6 semaines | Agent Conseiller + RAG + LangMem                  | Chat fonctionnel avec mémoire utilisateur   |
+| **Phase 2 — Agents Core**   | 8 semaines | Batch du soir : Collecteur, Prédicteur volatilité, Risk Manager, Sentiment | Batch planifié, Safety Score v1, fourchettes de volatilité calibrées |
+| **Phase 3 — Conseiller IA** | 6 semaines | Conseiller LangGraph + Claude Haiku 5.5 + RAG (avis BRVM) + LangMem + modèle OpenFGA minimal | Chat fonctionnel avec mémoire utilisateur et banc d'évaluation |
 | **Phase 4 — Frontend v1**   | 6 semaines | Dashboard temps réel + alertes                    | Dashboard Next.js déployé en staging        |
-| **Phase 5 — SaaS & Beta**   | 4 semaines | Auth multi-tenant, plans, onboarding              | Lancement bêta fermée (100 utilisateurs)    |
+| **Phase 5 — SaaS & Beta**   | 4 semaines | Auth multi-tenant, AuthZ OpenFGA complète, plans et abonnements, onboarding | Lancement bêta fermée (100 utilisateurs)    |
 | **Phase 6 — Production**    | 2 semaines | Déploiement production, monitoring, documentation | Go-live public                              |
 
 ## **9.2 Détail Phase 1 — Data Pipeline (Semaines 3–8)**
@@ -874,21 +1176,21 @@ déployé devant le frontend Next.js.
 |             |                                                             |                                            |
 |-------------|-------------------------------------------------------------|--------------------------------------------|
 | **Semaine** | **Tâche**                                                   | **Livrable**                               |
-| **S9–S10**  | CrewAI setup + Agent Collecteur + outils de normalisation   | Agent Collecteur opérationnel              |
-| **S10–S12** | Pipeline ML : LSTM + Prophet + XGBoost + ensemble model     | Prédictions J+1 RMSE &lt; 5 % sur test set |
+| **S9–S10**  | Planification du batch (taskiq) + Collecteur : validation, score de fiabilité, indicateurs | Batch du soir planifié, collection indicators |
+| **S10–S12** | Modèles de volatilité (volatilité réalisée, GARCH) + fourchettes par quantiles | Fourchettes calibrées sur le jeu de test |
 | **S12–S13** | Agent Prédicteur + intégration MLflow + réentraînement auto | Agent Prédicteur déployé                   |
-| **S13–S14** | Agent Risk Manager + calcul Safety Score 5 métriques        | Safety Score pour les 47 titres            |
+| **S13–S14** | Risk Manager : Safety Score v1 (liquidité composite, renormalisation, exclusion des suspendus) + note des comptes | Scores pour les 48 titres |
 | **S14–S15** | Agent Sentiment + FinBERT fine-tuning sur corpus UEMOA      | Scores de sentiment J-30 calculés          |
-| **S15–S16** | Tests agents + orchestration CrewAI complète + logging      | Phase 2 validée                            |
+| **S15–S16** | Tests de bout en bout du batch + logging + alerte d'échec   | Phase 2 validée                            |
 
 ## **9.4 Estimation des ressources**
 
 |                                  |                                              |                         |
 |----------------------------------|----------------------------------------------|-------------------------|
 | **Rôle**                         | **Profil**                                   | **Charge (mois-homme)** |
-| **Tech Lead / Architecte IA**    | Senior — Python, CrewAI, MLOps               | 6 mois                  |
+| **Tech Lead / Architecte IA**    | Senior — Python, LangGraph, MLOps            | 6 mois                  |
 | **Data Scientist / ML Engineer** | Senior — PyTorch, Prophet, NLP               | 5 mois                  |
-| **Backend Developer**            | Confirmé — FastAPI, Redis, MongoDB           | 4 mois                  |
+| **Backend Developer**            | Confirmé — FastAPI, taskiq, Redis, MongoDB, OpenFGA | 4 mois             |
 | **Frontend Developer**           | Confirmé — Next.js 14, TypeScript, WebSocket | 4 mois                  |
 | **DevOps / Cloud Engineer**      | Confirmé — Kubernetes, Terraform, CI/CD      | 3 mois                  |
 | **Product Owner / QA**           | Confirmé — tests, spécifications, recette    | 3 mois                  |
@@ -904,7 +1206,9 @@ jusqu'à la mise en production.
 La plateforme BRVM·AI répond à un besoin réel et croissant sur le marché
 financier ouest-africain : démocratiser l'accès à une analyse financière
 de qualité institutionnelle grâce à l'intelligence artificielle.
-L'architecture multi-agents retenue (CrewAI + LangMem + Qdrant) offre un
+L'architecture en deux couches retenue (batch taskiq déterministe +
+conseiller LangGraph sur Claude Haiku 5.5, LangMem, Qdrant, autorisations
+OpenFGA) offre un
 équilibre optimal entre puissance analytique, personnalisation et
 maintenabilité.
 
@@ -928,6 +1232,6 @@ maintenabilité.
 |---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | *⚠️ Avertissement légal : BRVM·AI est un outil d'aide à la décision. Les informations et prédictions fournies par la plateforme ne constituent pas des conseils en investissement au sens de la réglementation AMF-UMOA. L'utilisateur reste seul responsable de ses décisions d'investissement. La plateforme recommande à tout utilisateur de consulter un conseiller financier agréé avant tout investissement.* |
 
-*Document rédigé par : BRVM·AI Project Team*
+*Document rédigé par : DrEPL*
 
-*Version 1.1.0 — Juillet 2026 — Confidentiel*
+*Version 1.2.0 | Décembre 2026 | Confidentiel*

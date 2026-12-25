@@ -5,6 +5,100 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-18 — Stack v1.2 : taskiq, LangGraph, OpenFGA, Claude Haiku 5.5
+
+**Décision** (CDC v1.2, §5.1, §5.7 à §5.9, §6.1.3) :
+- **taskiq** remplace Celery pour les tâches et la planification du batch du soir (broker Redis,
+  `taskiq-redis`, intégration `taskiq-fastapi`).
+- **LangGraph** orchestre la couche 2 : un graphe d'états explicite (droits et quota → appels
+  d'outils → contrôle des chiffres → réponse), checkpointer MongoDB, mémoire LangMem.
+- **OpenFGA** gère l'autorisation fine (ReBAC), la hiérarchie multi-tenant (organisation mère →
+  organisations → équipes → utilisateurs) et les droits liés aux abonnements (plan → fonctionnalités,
+  expiration par condition). Quotas comptés dans Redis, paiement chez un prestataire externe.
+- **LLM : Claude Haiku 5.5** (`claude-haiku-5-5`) en v1, choisi par configuration dans LangGraph ;
+  migration prévue vers un modèle open source auto-hébergé (vLLM) quand l'hébergement sera finançable.
+
+**Raison** :
+- taskiq est async natif, comme FastAPI, et réutilise Redis déjà présent dans la stack.
+- LangGraph convient à un agent unique aux étapes connues, mieux qu'une délégation libre entre agents.
+- OpenFGA couvre dans un même modèle les rôles, la hiérarchie des tenants et l'accès par plan.
+- Claude Haiku 5.5 : 0,10 $ / 0,50 $ par million de tokens (entrée / sortie, prompts ≤ 100K),
+  soit environ 0,1 à 0,3 centime de dollar par message (estimation, à mesurer en bêta).
+
+**Conséquences** :
+- Versions de référence (PyPI, 18/12/2026) : taskiq 0.13.0, taskiq-redis 1.2.4, langgraph 1.3.5,
+  langchain-anthropic 1.9.1, openfga-sdk 0.11.0. langgraph exige Python ≥ 3.11.
+- Risques suivis : taskiq encore en 0.x ; LangMem sans nouvelle version depuis octobre 2025
+  (repli : store natif de LangGraph) ; dépendance au fournisseur du LLM.
+- Banc d'évaluation du Conseiller à construire en phase 3 : il conditionne toute migration de modèle.
+- Serveur OpenFGA (avec PostgreSQL) à ajouter au docker-compose ; modèle d'autorisation versionné
+  et testé en CI.
+
+**Décideurs** : Nick (18/12/2026).
+
+---
+
+## 2026-12-18 — Agents en deux couches, Prédicteur réorienté vers la volatilité
+
+**Décision** : le Hierarchical Process CrewAI (un Manager qui délègue à 4 sous-agents) est
+abandonné en v1. Le système passe à deux couches (CDC v1.2, §4.3) :
+- **Couche 1, batch du soir sans LLM** : Collecteur → Prédicteur → Risk Manager → Sentiment,
+  modules Python enchaînés par le planificateur taskiq après le BOC, puis événement Redis « données prêtes ».
+- **Couche 2, un seul Conseiller LLM avec outils** en lecture seule (`scores_risque`,
+  `fiche_titre`, `obligations`, `dividendes`, `avis`, `recherche_docs`, `profil_utilisateur`).
+  Le LLM ne calcule aucun chiffre : il cite uniquement les résultats des outils.
+
+Le **Prédicteur** ne prédit plus le cours : il prévoit la volatilité (volatilité réalisée,
+GARCH(1,1)) et des fourchettes par quantiles, évaluées sur leur calibration. Le critère
+« RMSE < 5 % sur J+1 » est abandonné.
+
+**Raison** :
+- Spike ML du 03/08/2026 : au pas journalier, aucun gain face à la marche aléatoire (skill −0,022) ;
+  la marche aléatoire atteint déjà « RMSE < 5 % » sur 44/47 titres.
+- BRVMetrics est arrivé au même constat et a retiré sa projection ARIMA.
+- Un seul LLM à outils est plus rapide (premier token < 1 s visé), moins cher et plus simple à
+  déboguer qu'une hiérarchie d'agents ; le code actuel est déjà un pipeline batch.
+
+**Conséquences** :
+- CDC v1.2 : §1.2, §1.3, §2.2, §2.3 (F03-04), §2.5, §4.1, §4.3, §5.1, §5.6, §7.1, §8, §9 mis à jour.
+- CrewAI retiré des dépendances prévues ; LangGraph retenu pour orchestrer la couche 2 (voir
+  l'entrée « Stack v1.2 »).
+- Re-test d'une prédiction directionnelle possible plus tard (horizon hebdo/mensuel, données
+  exogènes, titres liquides).
+
+**Décideurs** : Tech Lead (validé par Nick le 18/12/2026).
+
+---
+
+## 2026-12-18 — CDC v1.2 : nouvelle source publique et enseignements de BRVMetrics
+
+**Décision** : le backfill bascule sur le dépôt public **`harzat/brvm-data-public`** (qui
+alimente BRVMetrics) et le projet reprend plusieurs principes publiés par BRVMetrics
+(méthodologie v1.22) : score de fiabilité des données par titre, liquidité en valeur absolue,
+note des comptes sectorielle, garde-fous de signal, méthodologie et état des données publics.
+
+**Raison** :
+- L'ancien dépôt de backfill (`Fredysessie/brvm-data-public`) répondait HTTP 404 le 18/12/2026
+  depuis l'environnement d'analyse (à confirmer en local).
+- Le nouveau dépôt, vérifié le 18/12/2026, est à jour au 17/12 et structuré : 48 CSV d'actions,
+  18 CSV d'indices, fondamentaux (flottant 47/48), 328 dividendes, 7 494 avis BRVM, suspensions.
+- Défauts constatés, à corriger à l'ingestion : « Plus bas » et « Ouverture » inversés depuis
+  2019 sur 80 523 lignes (confirmé contre la page officielle BRVM du 26/11/2026 : 46/46) — les
+  lignes concernées ont une variation écrite avec un point décimal ; fractionnement SONATEL
+  10 pour 1 du 26/10/2026 non ajusté.
+
+**Conséquences** :
+- `backfill.py` et `indices.py` à migrer ; nouveaux ingesteurs : fondamentaux, dividendes,
+  avis (`corporate_events`), statut de cotation ; collection `data_quality`.
+- Safety Score v1 : liquidité composite + flottant complet, renormalisation des poids,
+  exclusion des titres suspendus, seuil « lecture incomplète » sous une fiabilité de 45.
+- Le BOC reste la source qui fait foi. Toute offre payante exige des accords de licence
+  BRVM et SikaFinance ; aucune reprise du code ou des textes de BRVMetrics.
+
+**Décideurs** : Tech Lead (validé par Nick le 18/12/2026).
+
+---
+
 ## 2026-08-19 — Safety Score v0 : approximations assumées
 
 **Décision** : le Safety Score v0 (Risk Manager, `apps/agents`) est calculé sur 6 métriques
@@ -253,8 +347,8 @@ regex a fusionné `15 930 15 930` en `1593015930` sans lever d'erreur. Les coord
 lèvent l'ambiguïté sans heuristique : écart intra-nombre ≈ 2 pt, écart inter-colonnes
 ≈ 10 pt.
 
-**Implémentation** : `spike-data/extract_boc.py`, fonctions `group_cells()` et
-`parse_line()`. Constante `COL_GAP = 5.0`.
+**Implémentation** : `apps/scraper/brvm_scraper/boc.py`, fonctions `_group_cells()` et
+`_parse_row()`. Constante `COLUMN_GAP_PT = 5.0` (`config.py`).
 
 **Conséquences** :
 - Le seuil de 5 pt est calibré sur la mise en page 2026. À re-vérifier si le format
@@ -301,8 +395,8 @@ le backfill complet de l'historique tient en ~5,6 h de machine en une seule pass
 et la mise à jour quotidienne en 10 s. Aucun chemin utile n'est interdit par
 `robots.txt`.
 
-**Implémentation** : `spike-data/extract_boc.py`, constante `CRAWL_DELAY = 10`,
-cache dans `out/pdf_cache/`.
+**Implémentation** : `apps/scraper/brvm_scraper/boc.py`, constante
+`CRAWL_DELAY_SECONDS = 10` (`config.py`), cache dans `data/boc_cache/`.
 
 **Conséquences** : le débit d'ingestion est plafonné par construction. Sans effet sur
 le besoin réel (1,05 event/s mesuré), mais interdit tout scraping agressif en cas
