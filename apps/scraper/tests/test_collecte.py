@@ -9,16 +9,19 @@ import pytest
 from pymongo.database import Database
 
 from brvm_scraper import DailyBar, StockQuote, config
-from brvm_scraper.boc import parse_entete
+from brvm_scraper.boc import BOCUnavailableError, parse_entete
 from brvm_scraper.collecte import (
     CollecteError,
     _prolonger_series,
     _verifier_bulletin,
+    collecter,
     collecter_seance,
     completer_haut_bas,
     derniere_collecte,
-    seances_a_collecter,
+    jours_recents,
+    seances_collectees,
     valider_cotations,
+    verifier_historique,
 )
 
 from .test_storage import needs_mongo
@@ -72,16 +75,20 @@ def test_entete_du_bulletin() -> None:
     assert "BRVM30" in indices
 
 
-def test_seances_manquees_hors_week_end() -> None:
-    # Dernière séance un jeudi, cible le mardi : vendredi et lundi à rattraper.
-    jours = seances_a_collecter(date(2026, 7, 16), date(2026, 7, 21))
-    assert jours == [date(2026, 7, 17), date(2026, 7, 20), date(2026, 7, 21)]
+def test_jours_recents_hors_week_end() -> None:
+    jours = jours_recents(date(2026, 7, 21))
+    assert len(jours) == 11
+    assert jours[-4:] == [
+        date(2026, 7, 16), date(2026, 7, 17), date(2026, 7, 20), date(2026, 7, 21)
+    ]
+    # Le samedi, on cherche encore le bulletin du vendredi.
+    assert jours_recents(date(2026, 7, 18))[-1] == date(2026, 7, 17)
 
 
 @pytest.mark.parametrize("derniere", [None, date(2026, 5, 1)])
 def test_historique_absent_ou_trop_ancien_refuse(derniere: date | None) -> None:
     with pytest.raises(CollecteError, match="backfill"):
-        seances_a_collecter(derniere, SEANCE)
+        verifier_historique(derniere, SEANCE)
 
 
 def test_lignes_ecartees_avec_motif() -> None:
@@ -183,3 +190,52 @@ def test_indice_un_jour_ferie_ne_compte_pas(db: Database) -> None:
         [{"ticker": "BRVMC", "date": datetime(2026, 12, j)} for j in (24, 25)]
     )
     assert derniere_collecte(db, date(2026, 12, 28)) == date(2026, 12, 24)
+
+
+@needs_mongo
+def test_bulletin_en_retard_repris_plus_tard(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Le 16 paraît, le 15 manque ; au passage suivant, le 15 est repris et le 16 n'est pas refait.
+    veille, parus, faits = date(2026, 7, 15), {SEANCE}, []
+
+    def fetch(jour: date) -> bytes:
+        if jour not in parus:
+            raise BOCUnavailableError(str(jour))
+        return b""
+
+    def ranger(base: Database, objets: object, jour: date, pdf: bytes) -> dict:
+        faits.append(jour)
+        base["indices_daily"].update_one(
+            {"ticker": "BRVMC", "date": datetime(jour.year, jour.month, jour.day)},
+            {"$set": {"source": {"key": f"boc/{jour:%Y%m%d}.pdf"}}},
+            upsert=True,
+        )
+        return {"seance": jour.isoformat()}
+
+    module = "brvm_scraper.collecte"
+    monkeypatch.setattr(f"{module}.MONGO_DB", db.name)
+    monkeypatch.setattr(f"{module}.ObjectStore", FauxObjets)
+    monkeypatch.setattr(f"{module}.fetch_boc", fetch)
+    monkeypatch.setattr(f"{module}.collecter_seance", ranger)
+    # Historique venu du backfill, point d'indice du 15 compris : le BOC reste à collecter.
+    for collection, ticker in (("ohlcv_daily", "TSTA"), ("indices_daily", "BRVMC")):
+        db[collection].insert_many(
+            [{"ticker": ticker, "date": datetime(2026, 7, j), "source": {"key": "github/x"}}
+             for j in (14, 15)]
+        )
+
+    bilan = collecter(SEANCE)
+    assert bilan["disponibles"] == ["2026-07-16"] and "2026-07-15" in bilan["en_attente"]
+    parus.add(veille)
+    bilan = collecter(SEANCE)
+    assert faits == [SEANCE, veille]
+    assert bilan["disponibles"] == ["2026-07-15", "2026-07-16"]
+
+
+@needs_mongo
+def test_point_du_backfill_ne_vaut_pas_boc(db: Database) -> None:
+    db["indices_daily"].insert_one(
+        {"ticker": "BRVMC", "date": datetime(2026, 7, 16), "source": {"key": "github/x"}}
+    )
+    assert seances_collectees(db, [SEANCE]) == set()

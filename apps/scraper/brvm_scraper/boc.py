@@ -93,6 +93,11 @@ def fetch_boc(
     raise BOCUnavailableError(f"Aucun BOC pour {day.isoformat()}")
 
 
+def oublier_boc(day: Date, cache_dir: Path = DEFAULT_CACHE_DIR) -> None:
+    """Retire un bulletin du cache disque, pour le retélécharger au prochain essai."""
+    (cache_dir / f"{day:%Y%m%d}.pdf").unlink(missing_ok=True)
+
+
 def _group_cells(words: list[dict]) -> list[str]:
     """Regroupe les mots d'une ligne en cellules selon l'écart horizontal."""
     cells: list[str] = []

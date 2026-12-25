@@ -11,10 +11,13 @@ Une décision par bloc, la plus récente en haut.
 Safety Score (CDC §4.3.1). Le Prédicteur et le Sentiment s'ajouteront à la liste `ETAPES`.
 
 **Fonctionnement** :
-- Tentative toutes les 30 minutes de 17 h à 21 h UTC, du lundi au vendredi. Une séance déjà publiée
-  n'est pas refaite. Un BOC introuvable n'alerte qu'à la dernière tentative.
-- Séances manquées rattrapées avec les BOC, jusqu'à 10 jours ouvrés. Au-delà, le batch refuse de
-  tourner et demande un backfill.
+- Cinq passages par jour (7 h, 13 h, 17 h, 19 h et 21 h UTC), week-end compris. En décembre 2026, la
+  BRVM a mis en ligne certains BOC un à deux jours après la séance, à toute heure.
+- Chaque passage cherche tous les BOC manquants des 10 derniers jours ouvrés. Si l'un arrive après
+  ceux des séances suivantes, celles-ci sont recalculées. Un point issu du backfill ne remplace pas
+  le BOC. Au-delà de 10 jours de retard, le batch demande un backfill.
+- Un BOC refusé n'empêche pas de traiter les autres. Un jour sans BOC depuis 5 jours (retard anormal
+  ou jour férié) déclenche une seule alerte.
 - `batch_runs` garde le statut de chaque séance. Événement Redis `brvm:donnees_pretes` en cas de
   succès, `brvm:alertes_internes` en cas d'échec (personne ne l'écoute encore).
 - `risk_scores` est daté de la séance, et non plus de l'heure du calcul. Les titres sans cours à la

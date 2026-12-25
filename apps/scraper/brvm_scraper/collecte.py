@@ -1,9 +1,10 @@
 """Collecte du soir : du Bulletin Officiel de la Cote aux séries d'analyse (CDC §4.3.1, étape 1).
 
-Pour la séance visée, et pour les séances manquées depuis la dernière collecte :
-télécharge le BOC, le valide, range les cotations (``market_data``) et les obligations
-(``bonds``), puis prolonge les séries ``ohlcv_daily`` et ``indices_daily``. Chaque ligne écartée
-ou suspecte est journalisée avec son motif dans ``data_quality``.
+La BRVM publie souvent le BOC avec un ou plusieurs jours de retard, parfois dans le désordre. La
+collecte cherche donc, à chaque passage, tous les bulletins récents encore manquants, et pas
+seulement celui du jour. Pour chacun : validation, cotations (``market_data``), obligations
+(``bonds``), puis séries ``ohlcv_daily`` et ``indices_daily``. Chaque ligne écartée ou suspecte est
+journalisée avec son motif dans ``data_quality``.
 
 Toutes les écritures sont des upserts : une collecte peut être relancée sans risque.
 """
@@ -25,7 +26,7 @@ from .backfill import (
     fetch_github,
     parse_ohlcv,
 )
-from .boc import BOCUnavailableError, fetch_boc, parse_actions, parse_entete
+from .boc import BOCUnavailableError, fetch_boc, oublier_boc, parse_actions, parse_entete
 from .bonds import BONDS_COLLECTION, parse_bonds
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
 from .indices import INDICES_COLLECTION
@@ -36,7 +37,7 @@ from .validation import check_coherence
 logger = logging.getLogger(__name__)
 
 INDICE_REPERE = "BRVMC"  # écrit en dernier : sa présence marque une séance entièrement collectée
-RATTRAPAGE_MAX = 10  # jours ouvrés ; au-delà, il faut relancer le backfill
+RATTRAPAGE_MAX = 10  # jours ouvrés pendant lesquels un bulletin manquant est recherché
 COUVERTURE_MIN = 0.8  # part des titres de la séance précédente à retrouver dans le BOC
 SAUT_MAX = 0.25  # au-delà : fractionnement probable ou erreur (la BRVM limite à 7,5 % par jour)
 ECART_PRECEDENT_MAX = 0.005
@@ -53,30 +54,50 @@ def _dt(day: Date) -> datetime:
     return datetime(day.year, day.month, day.day)
 
 
-def seances_a_collecter(derniere: Date | None, cible: Date) -> list[Date]:
-    """Jours ouvrés manqués depuis ``derniere`` (exclue), suivis de ``cible``.
+def jours_recents(cible: Date) -> list[Date]:
+    """Les ``RATTRAPAGE_MAX`` jours ouvrés qui précèdent ``cible``, et ``cible`` s'il est ouvré."""
+    jours = [cible] if cible.weekday() < 5 else []
+    maximum = RATTRAPAGE_MAX + len(jours)
+    jour = cible
+    while len(jours) < maximum:
+        jour -= timedelta(days=1)
+        if jour.weekday() < 5:
+            jours.append(jour)
+    return jours[::-1]
+
+
+def verifier_historique(derniere: Date | None, cible: Date) -> None:
+    """Refuse un historique absent, ou trop ancien pour être rattrapé avec les BOC.
 
     Raises
     ------
     CollecteError
-        Si l'historique est absent ou trop en retard pour être rattrapé avec les BOC.
+        Avec les commandes de backfill à lancer.
     """
-    commande = (
-        "lancer `python -m brvm_scraper.backfill` puis `python -m brvm_scraper.indices`"
-    )
+    commande = "lancer `python -m brvm_scraper.backfill` puis `python -m brvm_scraper.indices`"
     if derniere is None:
-        raise CollecteError(f"Aucun historique d'indice {INDICE_REPERE} : {commande}.")
-    manquees = [
-        jour
-        for ecart in range(1, (cible - derniere).days)
-        if (jour := derniere + timedelta(days=ecart)).weekday() < 5
-    ]
-    if len(manquees) > RATTRAPAGE_MAX:
+        raise CollecteError(f"Aucun historique de cours ou d'indice {INDICE_REPERE} : {commande}.")
+    if derniere < jours_recents(cible)[0] - timedelta(days=3):  # 3 : un week-end au plus
         raise CollecteError(
-            f"Historique arrêté au {derniere.isoformat()}, soit {len(manquees)} jours ouvrés "
-            f"de retard (maximum {RATTRAPAGE_MAX}) : {commande}."
+            f"Historique arrêté au {derniere.isoformat()}, soit plus de {RATTRAPAGE_MAX} jours "
+            f"ouvrés de retard : {commande}."
         )
-    return [*manquees, cible]
+
+
+def seances_collectees(db: Database, jours: list[Date]) -> set[Date]:
+    """Parmi ``jours``, ceux dont le BOC est entièrement rangé.
+
+    Le point d'indice est écrit en dernier et porte la référence du bulletin. Un point venu du
+    backfill ne compte pas : le BOC, qui fait foi, reste à collecter.
+    """
+    points = db[INDICES_COLLECTION].find(
+        {
+            "ticker": INDICE_REPERE,
+            "date": {"$gte": _dt(jours[0]), "$lte": _dt(jours[-1])},
+            "source.key": {"$regex": "^boc/"},
+        }
+    )
+    return {p["date"].date() for p in points}
 
 
 def derniere_collecte(db: Database, cible: Date) -> Date | None:
@@ -285,35 +306,50 @@ def completer_haut_bas(db: Database, cible: Date) -> int:
     return completees
 
 
-def collecter(cible: Date) -> dict[str, Any] | None:
-    """Collecte la séance ``cible`` et les séances manquées. None si son BOC n'est pas paru.
+def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
+    """Collecte tous les bulletins récents encore manquants, jusqu'à ``cible`` compris.
+
+    Avec ``forcer``, la séance ``cible`` est refaite même si elle est déjà collectée.
+
+    Returns
+    -------
+    dict
+        ``seances`` : bilans des séances collectées ; ``disponibles`` : toutes les séances
+        récentes dont le BOC est rangé ; ``en_attente`` : jours sans bulletin (retard ou jour
+        férié) ; ``refusees`` : bulletins refusés, avec le motif.
 
     Raises
     ------
     CollecteError
-        Si l'historique est trop en retard ou si un bulletin est refusé.
+        Si l'historique est absent ou trop en retard.
     """
     client: MongoClient = MongoClient(MONGO_URI)
     try:
         db = client[MONGO_DB]
-        jours = seances_a_collecter(derniere_collecte(db, cible), cible)
-        try:
-            pdf_cible = fetch_boc(cible)
-        except BOCUnavailableError:
-            return None
+        verifier_historique(derniere_collecte(db, cible), cible)
+        jours = jours_recents(cible)
+        faites = seances_collectees(db, jours) - ({cible} if forcer else set())
 
         objets = ObjectStore()
-        seances, sans_bulletin = [], []
+        seances: list[dict[str, Any]] = []
+        en_attente: list[str] = []
+        refusees: dict[str, str] = {}
         for jour in jours:
-            try:
-                pdf = pdf_cible if jour == cible else fetch_boc(jour)
-            except BOCUnavailableError:
-                sans_bulletin.append(jour.isoformat())  # jour férié, en principe
+            if jour in faites:
                 continue
-            seances.append(collecter_seance(db, objets, jour, pdf))
+            try:
+                seances.append(collecter_seance(db, objets, jour, fetch_boc(jour)))
+            except BOCUnavailableError:
+                en_attente.append(jour.isoformat())
+            except CollecteError as exc:
+                # Un bulletin fautif n'empêche pas de traiter les autres ; il sera retéléchargé.
+                refusees[jour.isoformat()] = str(exc)
+                oublier_boc(jour)
         return {
             "seances": seances,
-            "sans_bulletin": sans_bulletin,
+            "disponibles": sorted(j.isoformat() for j in seances_collectees(db, jours)),
+            "en_attente": en_attente,
+            "refusees": refusees,
             "haut_bas_completes": completer_haut_bas(db, cible),
         }
     finally:

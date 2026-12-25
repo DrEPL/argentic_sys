@@ -13,8 +13,9 @@ score de fiabilité des données et le **Safety Score**.
 | Fiabilité | `fiabilite.py` | `data_quality` |
 | Safety Score | `safety.py` | `risk_scores` |
 
-Il tente sa chance toutes les 30 minutes de 17 h à 21 h (heure d'Abidjan), du lundi au vendredi,
-et s'arrête dès que la séance est publiée. Le statut de chaque séance est dans `batch_runs`.
+Il passe cinq fois par jour (7 h, 13 h, 17 h, 19 h et 21 h, heure d'Abidjan), week-end compris, car
+la BRVM publie souvent le BOC en retard. Chaque passage traite tous les bulletins manquants des 10
+derniers jours ouvrés. Le statut de chaque séance est dans `batch_runs`.
 
 **Avant le premier lancement**, l'historique doit avoir moins de 10 jours ouvrés de retard, sinon
 le batch refuse de tourner. Le backfill remplace les séries de l'ancien dépôt (voir DECISIONS.md) :
@@ -28,7 +29,7 @@ python -m brvm_scraper.indices
 # Avec Docker : worker + planificateur
 docker compose --profile batch up -d --build
 
-# Une séance tout de suite, sans worker
+# Un passage tout de suite, sans worker, jusqu'à la séance indiquée
 python -m brvm_agents.batch --date 2026-12-24
 
 # Sans Docker, dans deux terminaux
