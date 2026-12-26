@@ -9,7 +9,7 @@ import pytest
 from pymongo.database import Database
 
 from brvm_scraper import DailyBar, StockQuote, config
-from brvm_scraper.boc import BOCUnavailableError, parse_entete
+from brvm_scraper.boc import BOCUnavailableError, SiteBRVMError, parse_entete
 from brvm_scraper.collecte import (
     CollecteError,
     _prolonger_series,
@@ -227,10 +227,31 @@ def test_bulletin_en_retard_repris_plus_tard(
 
     bilan = collecter(SEANCE)
     assert bilan["disponibles"] == ["2026-07-16"] and "2026-07-15" in bilan["en_attente"]
+    assert bilan["panne"] is None
     parus.add(veille)
     bilan = collecter(SEANCE)
     assert faits == [SEANCE, veille]
     assert bilan["disponibles"] == ["2026-07-15", "2026-07-16"]
+
+
+@needs_mongo
+def test_panne_du_site_arrete_la_recherche(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    demandes = []
+
+    def fetch(jour: date) -> bytes:
+        demandes.append(jour)
+        raise SiteBRVMError("code HTTP 503")
+
+    module = "brvm_scraper.collecte"
+    monkeypatch.setattr(f"{module}.MONGO_DB", db.name)
+    monkeypatch.setattr(f"{module}.ObjectStore", FauxObjets)
+    monkeypatch.setattr(f"{module}.fetch_boc", fetch)
+    for collection, ticker in (("ohlcv_daily", "TSTA"), ("indices_daily", "BRVMC")):
+        db[collection].insert_one({"ticker": ticker, "date": datetime(2026, 7, 15)})
+
+    bilan = collecter(SEANCE)
+    assert bilan["panne"] == "code HTTP 503" and len(demandes) == 2
+    assert bilan["en_attente"] == []  # rien ne permet de dire que ces bulletins sont absents
 
 
 @needs_mongo

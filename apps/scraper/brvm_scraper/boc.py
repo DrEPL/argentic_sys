@@ -25,6 +25,7 @@ from .config import (
     DEFAULT_CACHE_DIR,
     HTTP_HEADERS,
     HTTP_TIMEOUT_SECONDS,
+    RETRY_DELAY_SECONDS,
 )
 from .models import StockQuote
 
@@ -54,7 +55,11 @@ _FIELD_NAMES = (
 
 
 class BOCUnavailableError(RuntimeError):
-    """Aucun BOC trouvé pour la date demandée."""
+    """Le site répond, mais n'a aucun BOC pour la date demandée."""
+
+
+class SiteBRVMError(RuntimeError):
+    """Le site ne répond pas normalement : on ne peut pas savoir si le BOC existe."""
 
 
 def _to_float(raw: str) -> float | None:
@@ -66,12 +71,50 @@ def _to_float(raw: str) -> float | None:
         return None
 
 
+def _telecharger(session: requests.Session, url: str) -> bytes | None:
+    """Télécharge un PDF. Retourne None s'il n'existe pas (404) ; deux essais en cas de panne.
+
+    Raises
+    ------
+    SiteBRVMError
+        Si le site ne répond pas, renvoie une erreur ou autre chose qu'un PDF (maintenance…).
+    """
+    motif = ""
+    for pause in (RETRY_DELAY_SECONDS, 0):
+        try:
+            resp = session.get(url, headers=HTTP_HEADERS, timeout=HTTP_TIMEOUT_SECONDS)
+        except requests.Timeout:
+            motif = "délai de réponse dépassé"
+        except requests.RequestException as exc:
+            motif = f"connexion impossible ({type(exc).__name__})"
+        else:
+            if resp.status_code == 200 and resp.content[:4] == b"%PDF":
+                return resp.content
+            if resp.status_code in (404, 410):
+                return None
+            motif = f"code HTTP {resp.status_code}"
+            if resp.status_code == 200:
+                motif = "page reçue à la place du PDF"
+        finally:
+            time.sleep(CRAWL_DELAY_SECONDS)
+        time.sleep(pause)
+    raise SiteBRVMError(motif)
+
+
 def fetch_boc(
     day: Date,
     cache_dir: Path = DEFAULT_CACHE_DIR,
     session: requests.Session | None = None,
 ) -> bytes:
-    """Récupère le PDF du BOC d'une séance. Cache disque ; respecte le crawl-delay."""
+    """Récupère le PDF du BOC d'une séance. Cache disque ; respecte le crawl-delay.
+
+    Raises
+    ------
+    BOCUnavailableError
+        Si le site n'a pas de bulletin à cette date.
+    SiteBRVMError
+        Si le site est en panne.
+    """
     stamp = f"{day:%Y%m%d}"
     cached = cache_dir / f"{stamp}.pdf"
     if cached.exists():
@@ -79,17 +122,11 @@ def fetch_boc(
 
     sess = session or requests.Session()
     for suffix in BOC_SUFFIXES:
-        url = BOC_URL_TEMPLATE.format(date=stamp, suffix=suffix)
-        try:
-            resp = sess.get(url, headers=HTTP_HEADERS, timeout=HTTP_TIMEOUT_SECONDS)
-        except requests.RequestException:
-            time.sleep(CRAWL_DELAY_SECONDS)
-            continue
-        time.sleep(CRAWL_DELAY_SECONDS)
-        if resp.status_code == 200 and resp.content[:4] == b"%PDF":
+        pdf = _telecharger(sess, BOC_URL_TEMPLATE.format(date=stamp, suffix=suffix))
+        if pdf is not None:
             cache_dir.mkdir(parents=True, exist_ok=True)
-            cached.write_bytes(resp.content)
-            return resp.content
+            cached.write_bytes(pdf)
+            return pdf
     raise BOCUnavailableError(f"Aucun BOC pour {day.isoformat()}")
 
 

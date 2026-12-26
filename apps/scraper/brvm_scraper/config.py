@@ -10,6 +10,8 @@ BOC_SUFFIXES = ("_2", "_1", "", "_0", "_3")
 
 # robots.txt de brvm.org impose Crawl-delay: 10.
 CRAWL_DELAY_SECONDS = 10
+# Attente supplémentaire avant de redemander une page à laquelle le site n'a pas su répondre.
+RETRY_DELAY_SECONDS = 20
 
 # Le BOC utilise l'espace comme séparateur de milliers ET de colonnes ; on segmente
 # sur les coordonnées x (écart intra-nombre ~2 pt, inter-colonnes ~10 pt).

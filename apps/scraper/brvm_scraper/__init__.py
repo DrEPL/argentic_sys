@@ -1,7 +1,13 @@
 """brvm_scraper — ingestion des données de marché BRVM (Bulletin Officiel de la Cote)."""
 from __future__ import annotations
 
-from .boc import BOCUnavailableError, fetch_boc, ingest_actions, parse_actions
+from .boc import (
+    BOCUnavailableError,
+    SiteBRVMError,
+    fetch_boc,
+    ingest_actions,
+    parse_actions,
+)
 from .models import DailyBar, StockQuote
 from .storage import MongoStore, ObjectStore
 from .validation import Anomaly, check_coherence
@@ -12,6 +18,7 @@ __all__ = [
     "DailyBar",
     "MongoStore",
     "ObjectStore",
+    "SiteBRVMError",
     "StockQuote",
     "check_coherence",
     "fetch_boc",

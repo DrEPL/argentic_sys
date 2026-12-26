@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, datetime, timedelta
 
-from .boc import BOCUnavailableError, fetch_boc, parse_actions
+from .boc import BOCUnavailableError, SiteBRVMError, fetch_boc, parse_actions
 from .storage import MongoStore, ObjectStore
 
 
@@ -34,10 +34,10 @@ def boc_backfill(start: date, end: date, verbose: bool = True) -> dict[str, int]
         if day.weekday() < 5:  # BRVM : pas de séance le week-end
             try:
                 pdf = fetch_boc(day)
-            except BOCUnavailableError:
+            except (BOCUnavailableError, SiteBRVMError) as exc:
                 missing += 1
                 if verbose:
-                    print(f"  {day} ABSENT", flush=True)
+                    print(f"  {day} ABSENT : {exc}", flush=True)
                 day += timedelta(days=1)
                 continue
             quotes = parse_actions(pdf, day)

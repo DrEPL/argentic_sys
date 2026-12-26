@@ -5,8 +5,16 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+import requests
 
-from brvm_scraper import check_coherence, parse_actions
+from brvm_scraper import (
+    BOCUnavailableError,
+    SiteBRVMError,
+    boc,
+    check_coherence,
+    fetch_boc,
+    parse_actions,
+)
 from brvm_scraper.boc import _to_float
 
 FIXTURE = Path(__file__).parent / "fixtures" / "boc_20260716.pdf"
@@ -48,3 +56,54 @@ def test_pas_de_valeurs_aberrantes(quotes: list) -> None:
 )
 def test_to_float(raw: str, expected: float | None) -> None:
     assert _to_float(raw) == expected
+
+
+class FauxSite:
+    """Session HTTP qui rejoue des réponses : code et contenu, ou exception."""
+
+    def __init__(self, *reponses: tuple[int, bytes] | Exception) -> None:
+        self.reponses = list(reponses)
+
+    def get(self, url: str, **options: object) -> requests.Response:
+        reponse = self.reponses.pop(0) if len(self.reponses) > 1 else self.reponses[0]
+        if isinstance(reponse, Exception):
+            raise reponse
+        resp = requests.Response()
+        resp.status_code, resp._content = reponse
+        return resp
+
+
+@pytest.fixture
+def sans_attente(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(boc.time, "sleep", lambda secondes: None)
+
+
+@pytest.mark.usefixtures("sans_attente")
+def test_bulletin_absent_n_est_pas_une_panne(tmp_path: Path) -> None:
+    with pytest.raises(BOCUnavailableError):
+        fetch_boc(SEANCE, tmp_path, FauxSite((404, b"")))  # type: ignore[arg-type]
+
+
+@pytest.mark.usefixtures("sans_attente")
+@pytest.mark.parametrize(
+    ("reponse", "motif"),
+    [
+        ((503, b""), "code HTTP 503"),
+        ((403, b""), "code HTTP 403"),
+        ((200, b"<html>maintenance"), "page reçue à la place du PDF"),
+        (requests.ReadTimeout(), "délai de réponse dépassé"),
+        (requests.ConnectionError(), "connexion impossible"),
+    ],
+)
+def test_panne_du_site(
+    tmp_path: Path, reponse: tuple[int, bytes] | Exception, motif: str
+) -> None:
+    with pytest.raises(SiteBRVMError, match=motif):
+        fetch_boc(SEANCE, tmp_path, FauxSite(reponse))  # type: ignore[arg-type]
+
+
+@pytest.mark.usefixtures("sans_attente")
+def test_erreur_passagere_reessayee(tmp_path: Path) -> None:
+    site = FauxSite((502, b""), (404, b""), (200, b"%PDF-1.7"))
+    assert fetch_boc(SEANCE, tmp_path, site) == b"%PDF-1.7"  # type: ignore[arg-type]
+    assert fetch_boc(SEANCE, tmp_path, FauxSite((503, b""))) == b"%PDF-1.7"  # type: ignore[arg-type]

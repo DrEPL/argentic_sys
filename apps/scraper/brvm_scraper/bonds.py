@@ -16,7 +16,7 @@ from datetime import date, datetime
 
 import pdfplumber
 
-from .boc import BOCUnavailableError, _group_cells, fetch_boc
+from .boc import BOCUnavailableError, SiteBRVMError, _group_cells, fetch_boc
 from .models import Bond
 from .storage import MongoStore, ObjectStore
 
@@ -121,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
         res = ingest_bonds(args.date, store=not args.no_store)
     except BOCUnavailableError as exc:
         print(f"Erreur : {exc}")
+        return 1
+    except SiteBRVMError as exc:
+        print(f"Site de la BRVM indisponible : {exc}")
         return 1
     print(f"{res['bonds']} obligations extraites pour {args.date.isoformat()}.")
     if "total" in res:

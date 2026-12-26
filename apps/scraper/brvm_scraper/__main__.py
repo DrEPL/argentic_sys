@@ -7,7 +7,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from .boc import BOCUnavailableError, fetch_boc, parse_actions
+from .boc import BOCUnavailableError, SiteBRVMError, fetch_boc, parse_actions
 from .storage import MongoStore, ObjectStore
 from .validation import check_coherence
 
@@ -53,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         pdf_bytes = fetch_boc(args.date)
     except BOCUnavailableError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
+        return 1
+    except SiteBRVMError as exc:
+        print(f"Site de la BRVM indisponible : {exc}", file=sys.stderr)
         return 1
     quotes = parse_actions(pdf_bytes, args.date)
 

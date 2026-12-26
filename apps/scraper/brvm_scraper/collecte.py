@@ -26,7 +26,14 @@ from .backfill import (
     fetch_github,
     parse_ohlcv,
 )
-from .boc import BOCUnavailableError, fetch_boc, oublier_boc, parse_actions, parse_entete
+from .boc import (
+    BOCUnavailableError,
+    SiteBRVMError,
+    fetch_boc,
+    oublier_boc,
+    parse_actions,
+    parse_entete,
+)
 from .bonds import BONDS_COLLECTION, parse_bonds
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
 from .indices import INDICES_COLLECTION
@@ -38,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 INDICE_REPERE = "BRVMC"  # écrit en dernier : sa présence marque une séance entièrement collectée
 RATTRAPAGE_MAX = 10  # jours ouvrés pendant lesquels un bulletin manquant est recherché
+PANNES_MAX = 2  # jours sans réponse du site avant d'arrêter de l'interroger
 COUVERTURE_MIN = 0.8  # part des titres de la séance précédente à retrouver dans le BOC
 SAUT_MAX = 0.25  # au-delà : fractionnement probable ou erreur (la BRVM limite à 7,5 % par jour)
 ECART_PRECEDENT_MAX = 0.005
@@ -316,7 +324,8 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
     dict
         ``seances`` : bilans des séances collectées ; ``disponibles`` : toutes les séances
         récentes dont le BOC est rangé ; ``en_attente`` : jours sans bulletin (retard ou jour
-        férié) ; ``refusees`` : bulletins refusés, avec le motif.
+        férié) ; ``refusees`` : bulletins refusés, avec le motif ; ``panne`` : motif si le site
+        de la BRVM n'a pas répondu, sinon None. Les jours non vérifiés ne sont dans aucune liste.
 
     Raises
     ------
@@ -334,6 +343,7 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
         seances: list[dict[str, Any]] = []
         en_attente: list[str] = []
         refusees: dict[str, str] = {}
+        pannes: list[str] = []
         for jour in jours:
             if jour in faites:
                 continue
@@ -341,6 +351,11 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
                 seances.append(collecter_seance(db, objets, jour, fetch_boc(jour)))
             except BOCUnavailableError:
                 en_attente.append(jour.isoformat())
+            except SiteBRVMError as exc:
+                logger.warning("Site de la BRVM, BOC du %s : %s", jour, exc)
+                pannes.append(str(exc))
+                if len(pannes) == PANNES_MAX:
+                    break
             except CollecteError as exc:
                 # Un bulletin fautif n'empêche pas de traiter les autres ; il sera retéléchargé.
                 refusees[jour.isoformat()] = str(exc)
@@ -350,6 +365,7 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
             "disponibles": sorted(j.isoformat() for j in seances_collectees(db, jours)),
             "en_attente": en_attente,
             "refusees": refusees,
+            "panne": pannes[-1] if pannes else None,
             "haut_bas_completes": completer_haut_bas(db, cible),
         }
     finally:
