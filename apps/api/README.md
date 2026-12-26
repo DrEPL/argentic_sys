@@ -38,7 +38,7 @@ Puis : http://localhost:8000/docs (Swagger).
 ## Tests
 
 ```bash
-pytest apps/api          # TestClient (nécessite MongoDB peuplé : docker compose up -d)
+pytest apps/api          # TestClient sur une base temporaire (docker compose up -d mongodb)
 ruff check apps/api/brvm_api
 mypy --config-file apps/api/pyproject.toml apps/api/brvm_api
 ```

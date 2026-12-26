@@ -1,23 +1,67 @@
-"""Tests de l'API (TestClient in-process). Nécessitent MongoDB peuplé (docker compose up)."""
+"""Tests de l'API (TestClient in-process), sur une base MongoDB temporaire remplie ici."""
 from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from pymongo import MongoClient
+from pymongo.database import Database
+from pymongo.errors import PyMongoError
 
+from brvm_api.config import MONGO_URI
 from brvm_api.db import get_db
 from brvm_api.main import app
 
+VEILLE, SEANCE = datetime(2026, 7, 15), datetime(2026, 7, 16)
+COURS = {"SNTS": (100.0, 105.0), "NTLC": (200.0, 190.0), "ETIT": (20.0, 20.0)}  # veille, séance
+SCORES = {"SNTS": 80.0, "NTLC": 55.0}  # ETIT n'est pas noté
 
-def _mongo_up() -> bool:
-    try:
-        get_db().command("ping")
-        return True
-    except Exception:
-        return False
-
-
-pytestmark = pytest.mark.skipif(not _mongo_up(), reason="MongoDB non disponible")
 client = TestClient(app)
+
+
+def _barre(ticker: str, jour: datetime, cours: float) -> dict:
+    prix = dict.fromkeys(("open", "high", "low", "close"), cours)
+    return {"ticker": ticker, "date": jour, "volume": 10, **prix}
+
+
+def _remplir(db: Database) -> None:
+    db["instruments"].insert_many([{"ticker": t, "nom": f"Société {t}"} for t in COURS])
+    for rang, jour in enumerate((VEILLE, SEANCE)):
+        db["ohlcv_daily"].insert_many([_barre(t, jour, c[rang]) for t, c in COURS.items()])
+        db["indices_daily"].insert_one(_barre("BRVMC", jour, 480.0 + rang))
+        db["risk_scores"].insert_many(
+            [{"ticker": t, "date": jour, "safety_score": s} for t, s in SCORES.items()]
+        )
+    db["market_data"].insert_many(
+        [
+            {"ticker": t, "date": SEANCE, "cloture": fin, "variation_jour_pct": (fin / debut - 1)}
+            for t, (debut, fin) in COURS.items()
+        ]
+    )
+    db["bonds"].insert_many(
+        [
+            {"code": "TPCI.O1", "titre": "Trésor ivoirien", "type": "souveraine", "date": SEANCE},
+            {"code": "SNTS.O1", "titre": "Sonatel", "type": "entreprise", "date": SEANCE},
+        ]
+    )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def base() -> Iterator[None]:
+    mongo: MongoClient = MongoClient(MONGO_URI, serverSelectionTimeoutMS=1500)
+    nom = "brvm_test_api"
+    try:
+        mongo.drop_database(nom)
+    except PyMongoError:
+        pytest.skip("MongoDB non disponible")
+    _remplir(mongo[nom])
+    app.dependency_overrides[get_db] = lambda: mongo[nom]
+    yield
+    app.dependency_overrides.clear()
+    mongo.drop_database(nom)
+    mongo.close()
 
 
 def test_health() -> None:
@@ -29,10 +73,10 @@ def test_health() -> None:
 def test_list_stocks_classes_par_score() -> None:
     resp = client.get("/stocks")
     assert resp.status_code == 200
-    data = resp.json()
-    assert len(data) >= 40  # ~47 actions
-    scored = [s for s in data if s["safety_score"] is not None]
-    assert scored[0]["safety_score"] >= scored[-1]["safety_score"]  # trié décroissant
+    # Du plus sûr au plus risqué, les titres sans score à la fin.
+    assert [(s["ticker"], s["safety_score"]) for s in resp.json()] == [
+        ("SNTS", 80.0), ("NTLC", 55.0), ("ETIT", None),
+    ]
 
 
 def test_stock_detail() -> None:
@@ -40,7 +84,7 @@ def test_stock_detail() -> None:
     assert resp.status_code == 200
     detail = resp.json()
     assert detail["ticker"] == "SNTS"
-    assert len(detail["history"]) > 0
+    assert [b["close"] for b in detail["history"]] == [100.0, 105.0]
 
 
 def test_stock_inconnu_404() -> None:
@@ -50,45 +94,42 @@ def test_stock_inconnu_404() -> None:
 def test_bonds() -> None:
     resp = client.get("/bonds")
     assert resp.status_code == 200
-    assert len(resp.json()) > 100
+    assert {b["code"] for b in resp.json()} == {"TPCI.O1", "SNTS.O1"}
 
 
 def test_indices() -> None:
     resp = client.get("/indices")
     assert resp.status_code == 200
-    assert "BRVMC" in {i["code"] for i in resp.json()}
+    assert [(i["code"], i["close"]) for i in resp.json()] == [("BRVMC", 481.0)]
 
 
 def test_stock_scores() -> None:
     resp = client.get("/stocks/SNTS/scores")
     assert resp.status_code == 200
-    body = resp.json()
-    assert len(body) >= 1
-    assert "safety_score" in body[0] and "date" in body[0]
+    assert [p["date"] for p in resp.json()] == ["2026-07-15", "2026-07-16"]
 
 
 def test_bond_detail() -> None:
-    codes = [b["code"] for b in client.get("/bonds").json()]
-    assert codes
-    resp = client.get(f"/bonds/{codes[0]}")
+    resp = client.get("/bonds/tpci.o1")
     assert resp.status_code == 200
-    assert resp.json()["code"] == codes[0]
+    assert resp.json()["code"] == "TPCI.O1"
 
 
 def test_bonds_filtre_type() -> None:
     resp = client.get("/bonds", params={"type": "souveraine"})
     assert resp.status_code == 200
-    assert all(b["type"] == "souveraine" for b in resp.json())
+    assert [b["code"] for b in resp.json()] == ["TPCI.O1"]
 
 
 def test_index_history() -> None:
     resp = client.get("/indices/BRVMC/history", params={"days": 30})
     assert resp.status_code == 200
-    assert len(resp.json()) > 0
+    assert len(resp.json()) == 2
 
 
 def test_market() -> None:
     resp = client.get("/market")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["indices"] and "hausses" in data and "baisses" in data
+    assert data["date"] == "2026-07-16" and data["indices"]
+    assert data["hausses"][0]["ticker"] == "SNTS" and data["baisses"][0]["ticker"] == "NTLC"
