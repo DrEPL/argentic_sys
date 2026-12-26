@@ -3,7 +3,7 @@
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
 indicateurs, fiabilité et Safety Score. Le Prédicteur et le Sentiment s'ajouteront à ``ETAPES``.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
-échec, la chaîne s'arrête, la séance n'est pas publiée et une alerte interne est émise.
+échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
 La BRVM publie souvent le BOC en retard, à toute heure. Le planificateur passe donc cinq fois par
 jour (heure d'Abidjan, UTC), week-end compris, et reprend tous les bulletins récents encore
@@ -35,18 +35,20 @@ from taskiq import AsyncTaskiqDecoratedTask, TaskiqScheduler
 from taskiq.schedule_sources import LabelScheduleSource
 from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
 
-from . import fiabilite, indicateurs, safety
+from . import alertes, fiabilite, indicateurs, safety
 from .config import MONGO_DB, MONGO_URI, REDIS_URL
 
 logger = logging.getLogger(__name__)
 
 CANAL_DONNEES_PRETES = "brvm:donnees_pretes"
-CANAL_ALERTES = "brvm:alertes_internes"
 CLE_VERROU = "brvm:batch_du_soir:verrou"
 DUREE_VERROU = 2 * 3600  # secondes ; ne sert que si le worker meurt sans libérer le verrou
 DELAI_COLLECTE = 25 * 60  # rattrapage compris, avec 10 s d'attente entre deux requêtes BRVM
 DELAI_CALCUL = 6 * 60
 RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou jour férié)
+CLE_PANNE = "panne_brvm:"
+MESSAGE_FRAGILE = f"données devenues peu fiables (score sous {fiabilite.SEUIL_FRAGILE})"
+MESSAGE_RUPTURE = "fractionnement probable, série de cours non prolongée"
 
 # Le worker attend ses messages par une lecture bloquante : sans socket_timeout=None, le délai
 # de 5 s posé par défaut par redis-py 8 fait tomber un worker inactif.
@@ -119,50 +121,67 @@ async def lancer_sur_place(etape: Etape, delai: float, *args: Any) -> Any:
     return await asyncio.to_thread(etape.original_func, *args)
 
 
-async def _alerter(redis: Redis, seance: str, message: str) -> None:
-    logger.error("Batch du soir, séance du %s : %s", seance, message)
-    await redis.publish(
-        CANAL_ALERTES,
-        json.dumps({"source": "batch_du_soir", "seance": seance, "message": message}),
-    )
-
-
 async def _noter(runs: Collection, seance: str, **champs: Any) -> None:
     champs["maj"] = datetime.now(UTC)
     await asyncio.to_thread(runs.update_one, {"_id": seance}, {"$set": champs}, True)
 
 
-async def _signaler_echec(runs: Collection, redis: Redis, seance: str, erreur: str) -> None:
+async def _signaler_echec(runs: Collection, boite: Collection, seance: str, erreur: str) -> None:
     """Note l'échec d'une séance et alerte, une seule fois par erreur."""
     precedent = await asyncio.to_thread(runs.find_one, {"_id": seance}) or {}
-    await _noter(runs, seance, statut="echec", erreur=erreur)
     if precedent.get("erreur") != erreur:
-        await _alerter(redis, seance, erreur)
+        await asyncio.to_thread(alertes.deposer, boite, seance, erreur)
+    await _noter(runs, seance, statut="echec", erreur=erreur)
+
+
+async def _signaler_panne(boite: Collection, cible: str, motif: str | None) -> None:
+    """Alerte le jour même, une fois par jour, quand le site de la BRVM ne répond pas."""
+    if motif is None:
+        # Si l'alerte n'a pas pu partir, c'est souvent la connexion de cette machine qui manquait.
+        await asyncio.to_thread(alertes.retirer, boite, CLE_PANNE)
+        return
+    message = f"site de la BRVM en panne ({motif}), nouveaux bulletins impossibles à vérifier"
+    await asyncio.to_thread(alertes.deposer, boite, cible, message, CLE_PANNE + cible)
+
+
+async def _signaler_titres(
+    boite: Collection, seance: str, tickers: list[str], message: str
+) -> None:
+    """Alerte sur les données d'un titre, au plus une fois par mois pour un même problème."""
+    for ticker in tickers:
+        texte = f"{ticker} : {message}"
+        cle = f"titre:{seance[:7]}:{texte}"
+        await asyncio.to_thread(alertes.deposer, boite, seance, texte, cle)
 
 
 async def _suivre_retards(
-    runs: Collection, redis: Redis, en_attente: list[str], cible: str
+    runs: Collection, boite: Collection, en_attente: list[str], cible: str
 ) -> None:
     """Note les jours sans bulletin et alerte, une fois, quand l'attente devient anormale."""
     for jour in en_attente:
         precedent = await asyncio.to_thread(runs.find_one, {"_id": jour}) or {}
         tardif = (date.fromisoformat(cible) - date.fromisoformat(jour)).days >= RETARD_ALERTE
         if tardif and not precedent.get("retard_signale"):
-            await _alerter(redis, jour, "BOC toujours introuvable (jour férié ou retard anormal)")
+            message = "bulletin toujours introuvable (jour férié ou retard anormal)"
+            await asyncio.to_thread(alertes.deposer, boite, jour, message)
         await _noter(runs, jour, statut="boc_absent", erreur=None, retard_signale=tardif)
 
 
 async def _enchainer(
-    runs: Collection, redis: Redis, cible: str, forcer: bool, lancer: Lanceur
+    runs: Collection, boite: Collection, redis: Redis, cible: str, forcer: bool, lancer: Lanceur
 ) -> dict[str, Any]:
     bilan: dict[str, Any] = {"cible": cible, "publiees": []}
     seance, etape = cible, "collecte"
     try:
         collecte = await lancer(etape_collecte, DELAI_COLLECTE, cible, forcer)
         bilan["collecte"] = collecte
-        await _suivre_retards(runs, redis, collecte["en_attente"], cible)
+        await _signaler_panne(boite, cible, collecte["panne"])
+        await _suivre_retards(runs, boite, collecte["en_attente"], cible)
         for jour, motif in collecte["refusees"].items():
-            await _signaler_echec(runs, redis, jour, motif)
+            await _signaler_echec(runs, boite, jour, motif)
+        for s in collecte["seances"]:
+            rompus = [t for t, motifs in s["anomalies"].items() if "rupture_de_serie" in motifs]
+            await _signaler_titres(boite, s["seance"], rompus, MESSAGE_RUPTURE)
 
         # À publier : les séances nouvelles ou inachevées, et toutes celles qui les suivent,
         # dont les calculs changent quand un bulletin arrive après coup.
@@ -178,16 +197,20 @@ async def _enchainer(
                 resultats[etape] = await lancer(tache, DELAI_CALCUL, seance)
             await _noter(runs, seance, statut="publie", erreur=None, etapes=resultats)
             await redis.publish(CANAL_DONNEES_PRETES, json.dumps({"seance": seance}))
+            devenus = resultats["fiabilite"]["devenus_fragiles"]
+            await _signaler_titres(boite, seance, devenus, MESSAGE_FRAGILE)
             bilan["publiees"].append(seance)
         if bilan["publiees"]:
             bilan["statut"] = "publie"
+        elif collecte["refusees"]:
+            bilan["statut"] = "echec"
         else:
-            bilan["statut"] = "echec" if collecte["refusees"] else "rien_de_neuf"
+            bilan["statut"] = "panne_source" if collecte["panne"] else "rien_de_neuf"
     except Exception as exc:  # toute erreur doit bloquer la publication et alerter
         logger.exception("Étape %s en échec", etape)
         bilan["statut"] = "echec"
         bilan["erreur"] = f"étape {etape} : {exc or type(exc).__name__}"
-        await _signaler_echec(runs, redis, seance, bilan["erreur"])
+        await _signaler_echec(runs, boite, seance, bilan["erreur"])
     return bilan
 
 
@@ -199,8 +222,8 @@ async def executer(
     Returns
     -------
     dict
-        Cible, statut (publie, rien_de_neuf, echec, verrouille), séances publiées et bilan de
-        la collecte.
+        Cible, statut (publie, rien_de_neuf, panne_source, echec, verrouille), séances publiées
+        et bilan de la collecte.
     """
     jeton = uuid.uuid4().hex
     async with Redis.from_url(REDIS_URL, decode_responses=True) as redis:
@@ -208,9 +231,12 @@ async def executer(
             return {"cible": cible.isoformat(), "statut": "verrouille", "publiees": []}
         try:
             with _base() as db:
-                return await _enchainer(
-                    db["batch_runs"], redis, cible.isoformat(), forcer, lancer
+                boite = db[alertes.COLLECTION]
+                bilan = await _enchainer(
+                    db["batch_runs"], boite, redis, cible.isoformat(), forcer, lancer
                 )
+                await asyncio.to_thread(alertes.envoyer_en_attente, boite)
+                return bilan
         finally:
             if await redis.get(CLE_VERROU) == jeton:
                 await redis.delete(CLE_VERROU)
@@ -219,7 +245,12 @@ async def executer(
 @broker.task(task_name="batch.du_soir", schedule=[{"cron": "0 7,13,17,19,21 * * *"}])
 async def batch_du_soir() -> dict[str, Any]:
     """Tâche parente planifiée : traite toutes les séances prêtes jusqu'à aujourd'hui."""
-    bilan = await executer(datetime.now(UTC).date())
+    try:
+        bilan = await executer(datetime.now(UTC).date())
+    except Exception as exc:  # MongoDB ou Redis injoignable : l'alerte n'a pas pu être rangée
+        corps = f"Le batch du soir n'a pas pu tourner : {exc or type(exc).__name__}"
+        await asyncio.to_thread(alertes.envoyer_email, "batch du soir arrêté", corps)
+        raise
     logger.info("Batch du soir : %s, séances publiées %s", bilan["statut"], bilan["publiees"])
     return {"statut": bilan["statut"], "publiees": bilan["publiees"]}
 

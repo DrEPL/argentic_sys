@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 import pandas as pd
-from pymongo import ASCENDING, UpdateOne
+from pymongo import ASCENDING, DESCENDING, UpdateOne
 from pymongo.database import Database
 
 from .config import TRADING_DAYS
@@ -46,12 +46,16 @@ def evaluer(df: pd.DataFrame, calendrier: pd.DatetimeIndex) -> dict[str, Any]:
 
 
 def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
-    """Note tous les titres à la date ``seance`` et range le résultat dans ``data_quality``."""
+    """Note tous les titres à la date ``seance`` et range le résultat dans ``data_quality``.
+
+    ``devenus_fragiles`` : titres fragiles qui ne l'étaient pas à leur note précédente (F04-07).
+    """
     marche = db["indices_daily"].find({"ticker": "BRVMC", "date": {"$lte": seance}}, {"date": 1})
     # Un point d'indice sans aucun cours d'action n'est pas une séance (jour férié dans la source).
     cotees = set(db["ohlcv_daily"].distinct("date"))
     calendrier = pd.DatetimeIndex(sorted({d["date"] for d in marche} & cotees))
-    ops, fragiles = [], []
+    qualite = db["data_quality"]
+    ops, fragiles, devenus = [], [], []
     for ticker in db["ohlcv_daily"].distinct("ticker"):
         barres = pd.DataFrame(
             list(
@@ -68,8 +72,14 @@ def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
         note = evaluer(barres.set_index("date"), calendrier)
         if note["fragile"]:
             fragiles.append(ticker)
+            precedente = qualite.find_one(
+                {"ticker": ticker, "date": {"$lt": seance}, "score": {"$exists": True}},
+                sort=[("date", DESCENDING)],
+            )
+            if precedente and not precedente["fragile"]:
+                devenus.append(ticker)
         ops.append(UpdateOne({"ticker": ticker, "date": seance}, {"$set": note}, upsert=True))
     if ops:
-        db["data_quality"].create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
-        db["data_quality"].bulk_write(ops, ordered=False)
-    return {"titres": len(ops), "fragiles": fragiles}
+        qualite.create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
+        qualite.bulk_write(ops, ordered=False)
+    return {"titres": len(ops), "fragiles": fragiles, "devenus_fragiles": devenus}

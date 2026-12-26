@@ -5,6 +5,36 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-26 : Panne de la source, alertes par email et intégration continue
+
+**Panne du site de la BRVM** : seul un code 404 veut dire « bulletin absent ». Délai dépassé,
+connexion impossible, autre code HTTP ou page à la place du PDF valent panne, après un second essai
+30 secondes plus tard. Après deux jours de bulletins sans réponse, le passage n'insiste pas. Alerte
+le jour même, une fois par jour. Si l'alerte n'a pas pu partir et que le site répond au passage
+suivant, elle est retirée : c'est la connexion de la machine du batch qui manquait.
+
+**Alertes internes (F04-07)** : par email, sans service tiers.
+- `alertes.py` range chaque alerte dans `alertes_internes`, puis envoie un seul email par passage.
+  Un email qui ne part pas est renvoyé au passage suivant. Le canal Redis `brvm:alertes_internes`,
+  que personne n'écoutait, est supprimé.
+- Sujets : panne du site, bulletin refusé ou introuvable depuis 5 jours, étape en échec, titre passé
+  sous 60 de fiabilité, série rompue par un fractionnement. Au plus une alerte par mois pour un même
+  problème sur un même titre.
+- Si MongoDB ne répond pas, l'email part directement.
+- Limite connue : si le PC est éteint ou si le worker est arrêté, rien ne part. À couvrir par une
+  surveillance externe au moment de l'hébergement.
+
+**Intégration continue (§8.2)** : `.github/workflows/ci.yml`, à chaque push. Écarts avec le CDC :
+- Contrôles en parallèle et non à la suite : une faille publiée dans une dépendance ne doit pas
+  masquer le résultat des tests.
+- pip-audit remplace Safety, qui demande un compte.
+- Les tests de l'API remplissent leur propre base temporaire, au lieu de lire la base réelle.
+- Reste à faire : couverture, construction et publication des images Docker.
+
+**Décideurs** : Nick (26/12/2026) pour le périmètre, choix techniques proposés à sa relecture.
+
+---
+
 ## 2026-12-25 : Batch du soir avec taskiq, première version
 
 **Décision** : `apps/agents/brvm_agents/batch.py` enchaîne collecte, indicateurs, fiabilité et
@@ -19,7 +49,7 @@ Safety Score (CDC §4.3.1). Le Prédicteur et le Sentiment s'ajouteront à la li
 - Un BOC refusé n'empêche pas de traiter les autres. Un jour sans BOC depuis 5 jours (retard anormal
   ou jour férié) déclenche une seule alerte.
 - `batch_runs` garde le statut de chaque séance. Événement Redis `brvm:donnees_pretes` en cas de
-  succès, `brvm:alertes_internes` en cas d'échec (personne ne l'écoute encore).
+  succès, alerte par email en cas d'échec (voir l'entrée du 26/12/2026).
 - `risk_scores` est daté de la séance, et non plus de l'heure du calcul. Les titres sans cours à la
   séance sont exclus du classement.
 

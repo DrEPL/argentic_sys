@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 import pytest
@@ -38,18 +39,32 @@ class FauxRedis:
         self.publies.append((canal, json.loads(message)))
 
 
+class FausseBoite:
+    def __init__(self) -> None:
+        self.docs: dict[str, dict[str, Any]] = {}
+
+    def update_one(self, cle: dict, maj: dict, upsert: bool) -> None:
+        self.docs.setdefault(cle["_id"], maj["$setOnInsert"])
+
+    def delete_many(self, filtre: dict) -> None:
+        motif = filtre["_id"]["$regex"]
+        self.docs = {i: d for i, d in self.docs.items() if d["envoyee"] or not re.match(motif, i)}
+
+
 class Banc:
     """Exécute la chaîne avec des étapes simulées et note l'ordre des appels."""
 
     def __init__(self) -> None:
-        self.runs, self.redis = FauxRuns(), FauxRedis()
+        self.runs, self.redis, self.boite = FauxRuns(), FauxRedis(), FausseBoite()
         self.appels: list[tuple[str, str]] = []
         self.disponibles: list[str] = []
         self.panne: Exception | None = None
+        self.anomalies: dict[str, list[str]] = {}
+        self.devenus_fragiles: list[str] = []
 
     def jouer(
         self, nouvelles: list[str], en_attente: tuple[str, ...] = (),
-        refusees: dict[str, str] | None = None,
+        refusees: dict[str, str] | None = None, site: str | None = None,
     ) -> dict[str, Any]:
         self.appels.clear()
         self.disponibles = sorted({*self.disponibles, *nouvelles})
@@ -57,26 +72,28 @@ class Banc:
         async def lancer(etape: batch.Etape, delai: float, *args: Any) -> Any:
             if etape.task_name == "batch.collecte":
                 return {
-                    "seances": [{"seance": j} for j in nouvelles],
+                    "seances": [{"seance": j, "anomalies": self.anomalies} for j in nouvelles],
                     "disponibles": self.disponibles,
                     "en_attente": list(en_attente),
                     "refusees": refusees or {},
+                    "panne": site,
                 }
             self.appels.append((etape.task_name, args[0]))
             if self.panne and etape.task_name == "batch.fiabilite":
                 raise self.panne
-            return 1
+            return {"devenus_fragiles": self.devenus_fragiles}
 
         return asyncio.run(
             batch._enchainer(
                 self.runs,  # type: ignore[arg-type]
+                self.boite,  # type: ignore[arg-type]
                 self.redis,  # type: ignore[arg-type]
                 "2026-07-17", False, lancer,
             )
         )
 
     def alertes(self) -> list[str]:
-        return [m["seance"] for canal, m in self.redis.publies if canal == batch.CANAL_ALERTES]
+        return [d["seance"] for d in self.boite.docs.values()]
 
 
 @pytest.fixture
@@ -124,6 +141,43 @@ def test_retard_signale_une_seule_fois_apres_cinq_jours(banc: Banc) -> None:
     for _ in range(2):
         banc.jouer([], en_attente=("2026-07-10", "2026-07-16"))
     assert banc.alertes() == ["2026-07-10"]
+
+
+def test_panne_du_site_signalee_le_jour_meme_une_fois(banc: Banc) -> None:
+    for _ in range(2):
+        assert banc.jouer([], site="code HTTP 503")["statut"] == "panne_source"
+    assert banc.alertes() == ["2026-07-17"]
+
+
+def test_panne_finie_avant_l_envoi_non_signalee(banc: Banc) -> None:
+    banc.jouer([], site="connexion impossible")
+    assert banc.jouer([])["statut"] == "rien_de_neuf"
+    assert banc.alertes() == []
+
+    banc.jouer([], site="connexion impossible")
+    banc.boite.docs[batch.CLE_PANNE + "2026-07-17"]["envoyee"] = True
+    banc.jouer([])
+    assert banc.alertes() == ["2026-07-17"]  # une alerte envoyée reste dans l'historique
+
+
+def test_titres_a_probleme_signales_une_fois_par_mois(banc: Banc) -> None:
+    banc.anomalies = {"TSTA": ["rupture_de_serie"], "TSTB": ["ecart_cours_precedent"]}
+    banc.devenus_fragiles = ["TSTC"]
+    banc.jouer(["2026-07-16", "2026-07-17"])
+    messages = [d["message"] for d in banc.boite.docs.values()]
+    assert messages == [f"TSTA : {batch.MESSAGE_RUPTURE}", f"TSTC : {batch.MESSAGE_FRAGILE}"]
+
+
+def test_base_injoignable_signalee_directement(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def executer(cible: object) -> dict:
+        raise ConnectionError("MongoDB injoignable")
+
+    envois: list[str] = []
+    monkeypatch.setattr(batch, "executer", executer)
+    monkeypatch.setattr(batch.alertes, "envoyer_email", lambda sujet, corps: envois.append(corps))
+    with pytest.raises(ConnectionError):
+        asyncio.run(batch.batch_du_soir.original_func())
+    assert "MongoDB injoignable" in envois[0]
 
 
 def test_planification() -> None:

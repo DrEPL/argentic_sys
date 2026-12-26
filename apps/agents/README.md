@@ -40,6 +40,20 @@ taskiq scheduler brvm_agents.batch:scheduler
 python -m brvm_agents.indicateurs
 ```
 
+### Alertes par email (CDC F04-07)
+
+Le batch écrit à l'équipe quand le site de la BRVM est en panne, quand un bulletin est refusé ou
+introuvable depuis 5 jours, quand une étape échoue, et quand les données d'un titre deviennent peu
+fiables ou que sa série est rompue. Un seul email par passage regroupe les alertes. Elles sont
+gardées dans `alertes_internes` : un email qui ne part pas est renvoyé au passage suivant.
+
+Renseigner `SMTP_USER` et `SMTP_PASSWORD` dans `.env` (voir `.env.example`), puis :
+
+```bash
+docker compose --profile batch up -d                                   # relit le .env
+docker compose --profile batch exec batch-worker python -m brvm_agents.alertes   # email de test
+```
+
 ## Safety Score (CDC §2.2.3)
 
 Note sur 100 par titre (100 = plus sûr), depuis l'historique OHLCV (`ohlcv_daily`) et
@@ -80,7 +94,8 @@ mypy --config-file apps/agents/pyproject.toml apps/agents/brvm_agents
 ```
 brvm_agents/
   config.py     connexion MongoDB, taux sans risque
-  batch.py      tâches taskiq, planification, publication et alertes
+  batch.py      tâches taskiq, planification et publication
+  alertes.py    alertes internes par email
   indicateurs.py  RSI, MACD, Bollinger, stochastique, EMA, Z-score, ADX, ATR, OBV
   fiabilite.py  score de fiabilité des données (F01-09)
   safety.py     métriques de risque + Safety Score + stockage + CLI
