@@ -67,16 +67,17 @@ from datetime import date
 from brvm_scraper import ingest_actions, check_coherence, MongoStore, ObjectStore
 
 quotes = ingest_actions(date(2026, 7, 16))
-anomalies = check_coherence(quotes)          # liste vide si tout est cohérent
-MongoStore().save_quotes(quotes)             # upsert (ticker, date)
+anomalies = check_coherence(quotes)  # liste vide si tout est cohérent
+MongoStore().save_quotes(quotes)  # upsert (ticker, date)
 ```
 
 ## Tests
 
 ```bash
 pytest apps/scraper          # BOC réel + intégration Mongo/MinIO si dispo
-ruff check apps/scraper
-mypy --config-file apps/scraper/pyproject.toml apps/scraper/brvm_scraper
+uvx ruff check apps/scraper
+uvx ruff format --check apps/scraper
+uvx ty check apps/scraper   # venv activé, pour trouver les dépendances
 ```
 
 Les tests d'intégration (`test_storage.py`) sont **ignorés automatiquement** si MongoDB/MinIO

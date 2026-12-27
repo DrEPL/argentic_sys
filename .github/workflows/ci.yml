@@ -1,0 +1,73 @@
+# Intégration continue (CDC §8.2) : lint, sécurité et tests à chaque push.
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  INSTALLER: uv pip install -e apps/scraper[dev] -e apps/agents[dev] -e apps/api[dev]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv ne publie plus d'étiquette majeure : version épinglée par son empreinte.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: &uv
+          version: latest-known
+          require-checksums: true
+          python-version: "3.12"
+          activate-environment: true
+      - run: $INSTALLER
+      # Versions fixées : une nouvelle règle ne doit pas faire échouer un push sans rapport.
+      - run: uvx ruff@0.17.8 check apps
+      - run: uvx ruff@0.17.8 format --check apps
+      - run: uvx ty@1.5.0 check
+
+  securite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: *uv
+      - run: $INSTALLER bandit pip-audit
+      - name: Analyse statique (Bandit)
+        run: bandit -r apps/scraper/brvm_scraper apps/agents/brvm_agents apps/api/brvm_api
+      # CVE-2026-137940 : Pillow (tiré par pdfplumber) plante sur une division d'ImageMath, que le
+      # projet n'utilise pas. À retirer d'ici dès la sortie de Pillow 13.1.
+      - name: Failles connues des dépendances (pip-audit)
+        run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mongodb:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: *uv
+      - run: $INSTALLER "moto[server]"
+      - name: Démarrer un stockage S3 factice à la place de MinIO
+        run: |
+          moto_server -H 127.0.0.1 -p 9000 > /dev/null 2>&1 &
+          curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:9000
+      - run: pytest apps/scraper -rs
+      - run: pytest apps/agents -rs
+      - run: pytest apps/api -rs

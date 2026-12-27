@@ -39,8 +39,9 @@ Puis : http://localhost:8000/docs (Swagger).
 
 ```bash
 pytest apps/api          # TestClient sur une base temporaire (docker compose up -d mongodb)
-ruff check apps/api/brvm_api
-mypy --config-file apps/api/pyproject.toml apps/api/brvm_api
+uvx ruff check apps/api
+uvx ruff format --check apps/api
+uvx ty check apps/api   # venv activé, pour trouver les dépendances
 ```
 
 ## Structure

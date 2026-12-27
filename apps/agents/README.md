@@ -85,8 +85,9 @@ python -m brvm_agents.safety          # calcule, classe et stocke le Safety Scor
 
 ```bash
 pytest apps/agents
-ruff check apps/agents/brvm_agents
-mypy --config-file apps/agents/pyproject.toml apps/agents/brvm_agents
+uvx ruff check apps/agents
+uvx ruff format --check apps/agents
+uvx ty check apps/agents   # venv activé, pour trouver les dépendances
 ```
 
 ## Structure

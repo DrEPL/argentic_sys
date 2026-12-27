@@ -5,6 +5,23 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-27 : ruff et ty lancés avec uv
+
+**Décision** : trois vérifications avant chaque commit, sans aucune erreur, et dans l'intégration
+continue : `uvx ruff check apps`, `uvx ruff format --check apps` et `uvx ty check`. ty remplace mypy.
+C'est un écart avec le CDC §7.2.1, qui demande « mypy en mode strict ».
+
+**Conséquences** :
+- Un seul fichier `ty.toml` à la racine remplace les trois sections mypy. Il couvre aussi les tests.
+- ty n'exige pas que les fonctions soient annotées : les règles `ANN0` et `ANN2` de ruff le font.
+- ty cherche les dépendances dans le venv actif, à activer avant de le lancer.
+- La CI installe ses dépendances avec uv et fixe les versions (ruff 0.17.8, ty 1.5.0), à monter à
+  la main.
+
+**Décideurs** : Nick (27/12/2026).
+
+---
+
 ## 2026-12-26 : Panne de la source, alertes par email et intégration continue
 
 **Panne du site de la BRVM** : seul un code 404 veut dire « bulletin absent ». Délai dépassé,

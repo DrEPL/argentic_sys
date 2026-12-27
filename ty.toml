@@ -1,0 +1,7 @@
+# Vérification des types : uvx ty check
+[environment]
+python-version = "3.11"
+root = ["apps/scraper", "apps/agents", "apps/api"]
+
+[src]
+include = ["apps"]
