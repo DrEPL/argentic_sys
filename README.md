@@ -11,7 +11,6 @@ dashboard et les notifications restent à construire. Les deux spikes sont termi
 rapports sont conservés.
 
 - **Cahier des charges** : [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md), v1.2 (agents en deux couches, taskiq, LangGraph, OpenFGA)
-- **Plan commercial** : [`PLAN_COMMERCIAL.md`](PLAN_COMMERCIAL.md)
 - **Décisions structurantes** : [`DECISIONS.md`](DECISIONS.md)
 - **Spike données** : [`RAPPORT_SPIKE.md`](docs/spikes/RAPPORT_SPIKE.md) : BOC validé (1033/1033)
 - **Spike prédictions** : [`RAPPORT_SPIKE_ML.md`](docs/spikes/RAPPORT_SPIKE_ML.md) : pas de gain face à la marche aléatoire
