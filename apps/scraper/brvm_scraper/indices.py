@@ -5,6 +5,7 @@ référence pour le **beta** du Safety Score. Réutilise le parseur et le stocka
 
 Usage : ``python -m brvm_scraper.indices``
 """
+
 from __future__ import annotations
 
 import argparse

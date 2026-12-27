@@ -9,6 +9,7 @@ Les slugs sont découverts via les listes **par pays**, qui paginent côté serv
 
 Usage : ``python -m brvm_scraper.fiches``
 """
+
 from __future__ import annotations
 
 import argparse
@@ -44,8 +45,14 @@ SLUG_TICKER = {
     "sucrivoire": "SCRC",
 }
 PAYS = (
-    "benin", "burkina-faso", "cote-divoire", "guinee-bissau",
-    "mali", "niger", "senegal", "togo",
+    "benin",
+    "burkina-faso",
+    "cote-divoire",
+    "guinee-bissau",
+    "mali",
+    "niger",
+    "senegal",
+    "togo",
 )
 _SLUG_RE = re.compile(r"societes-cotees/([a-z0-9-]+)")
 

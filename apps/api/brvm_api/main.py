@@ -7,6 +7,7 @@ Les collections sont stockées par jour ; les endpoints « instantanés » (`/st
 `/bonds`, `/market`) acceptent `?date=AAAA-MM-JJ` et renvoient l'état de la séance la plus
 récente à cette date (ou la plus récente disponible si le paramètre est omis).
 """
+
 from __future__ import annotations
 
 from datetime import date as Date
@@ -90,7 +91,12 @@ def _indices(db: Database) -> list[IndexItem]:
 def health(db: Database = Depends(get_db)) -> dict[str, Any]:
     """État de l'API et volumétrie des collections."""
     collections = (
-        "ohlcv_daily", "market_data", "indices_daily", "bonds", "instruments", "risk_scores",
+        "ohlcv_daily",
+        "market_data",
+        "indices_daily",
+        "bonds",
+        "instruments",
+        "risk_scores",
     )
     counts = {c: db[c].estimated_document_count() for c in collections}
     return {"status": "ok", "collections": counts}
@@ -212,8 +218,15 @@ def bond_detail(code: str, db: Database = Depends(get_db)) -> BondDetail:
         raise HTTPException(status_code=404, detail=f"Obligation inconnue : {code.upper()}")
     day = doc.get("date")
     keys = (
-        "code", "titre", "type", "taux_coupon_pct", "maturite", "prochain_coupon",
-        "valeur_nominale", "periode", "amortissement",
+        "code",
+        "titre",
+        "type",
+        "taux_coupon_pct",
+        "maturite",
+        "prochain_coupon",
+        "valeur_nominale",
+        "periode",
+        "amortissement",
     )
     return BondDetail(
         **{k: doc.get(k) for k in keys},

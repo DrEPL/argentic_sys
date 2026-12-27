@@ -4,6 +4,7 @@ Part de 100 et retire des points, sur les 252 dernières séances de marché (ca
 Composite). « Fragile » sous 60. La pénalité « dividende non confirmé » du CDC attend la
 collection ``dividends``.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -32,7 +33,7 @@ def evaluer(df: pd.DataFrame, calendrier: pd.DatetimeIndex) -> dict[str, Any]:
     fenetre = calendrier[-TRADING_DAYS:]
     cotees = fenetre[fenetre >= df.index[0]]  # une introduction récente n'est pas une absence
     recentes = df[df.index.isin(cotees)]
-    retard = int((calendrier > df.index[-1]).sum())
+    retard = len(calendrier[calendrier > df.index[-1]])
     parts = {
         "cours_absents": 1 - len(recentes) / len(cotees) if len(cotees) else 1.0,
         "dernier_cours_ancien": min(retard / RETARD_MAX, 1.0),

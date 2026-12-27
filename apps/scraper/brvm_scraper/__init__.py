@@ -1,4 +1,5 @@
 """brvm_scraper — ingestion des données de marché BRVM (Bulletin Officiel de la Cote)."""
+
 from __future__ import annotations
 
 from .boc import (

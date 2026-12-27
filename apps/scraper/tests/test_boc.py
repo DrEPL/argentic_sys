@@ -1,4 +1,5 @@
 """Tests du parseur BOC sur un bulletin réel (fixture)."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -81,7 +82,7 @@ def sans_attente(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("sans_attente")
 def test_bulletin_absent_n_est_pas_une_panne(tmp_path: Path) -> None:
     with pytest.raises(BOCUnavailableError):
-        fetch_boc(SEANCE, tmp_path, FauxSite((404, b"")))  # type: ignore[arg-type]
+        fetch_boc(SEANCE, tmp_path, FauxSite((404, b"")))  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.usefixtures("sans_attente")
@@ -95,15 +96,13 @@ def test_bulletin_absent_n_est_pas_une_panne(tmp_path: Path) -> None:
         (requests.ConnectionError(), "connexion impossible"),
     ],
 )
-def test_panne_du_site(
-    tmp_path: Path, reponse: tuple[int, bytes] | Exception, motif: str
-) -> None:
+def test_panne_du_site(tmp_path: Path, reponse: tuple[int, bytes] | Exception, motif: str) -> None:
     with pytest.raises(SiteBRVMError, match=motif):
-        fetch_boc(SEANCE, tmp_path, FauxSite(reponse))  # type: ignore[arg-type]
+        fetch_boc(SEANCE, tmp_path, FauxSite(reponse))  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.usefixtures("sans_attente")
 def test_erreur_passagere_reessayee(tmp_path: Path) -> None:
     site = FauxSite((502, b""), (404, b""), (200, b"%PDF-1.7"))
-    assert fetch_boc(SEANCE, tmp_path, site) == b"%PDF-1.7"  # type: ignore[arg-type]
-    assert fetch_boc(SEANCE, tmp_path, FauxSite((503, b""))) == b"%PDF-1.7"  # type: ignore[arg-type]
+    assert fetch_boc(SEANCE, tmp_path, site) == b"%PDF-1.7"  # ty: ignore[invalid-argument-type]
+    assert fetch_boc(SEANCE, tmp_path, FauxSite((503, b""))) == b"%PDF-1.7"  # ty: ignore[invalid-argument-type]

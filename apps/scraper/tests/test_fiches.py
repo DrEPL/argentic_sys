@@ -1,4 +1,5 @@
 """Test du parseur de fiche société (sur une fiche réelle en fixture)."""
+
 from __future__ import annotations
 
 from pathlib import Path

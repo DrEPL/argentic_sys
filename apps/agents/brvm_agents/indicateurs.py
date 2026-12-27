@@ -7,6 +7,7 @@ calculés que sur les séances où elle est fiable, et restent vides pour les au
 
 Usage : ``python -m brvm_agents.indicateurs`` recalcule tout l'historique (après un backfill).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -121,8 +122,15 @@ def _barres(db: Database, ticker: str, seance: datetime | None) -> pd.DataFrame:
     filtre: dict[str, Any] = {"ticker": ticker}
     if seance is not None:
         filtre["date"] = {"$lte": seance}
-    champs = {"_id": 0, "date": 1, "high": 1, "low": 1, "close": 1, "volume": 1,
-              "haut_bas_fiable": 1}
+    champs = {
+        "_id": 0,
+        "date": 1,
+        "high": 1,
+        "low": 1,
+        "close": 1,
+        "volume": 1,
+        "haut_bas_fiable": 1,
+    }
     curseur = db["ohlcv_daily"].find(filtre, champs).sort("date", ASCENDING)
     df = pd.DataFrame(list(curseur))
     return df if df.empty else df.set_index("date")

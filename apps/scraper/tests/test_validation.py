@@ -1,4 +1,5 @@
 """Tests des contrôles de cohérence (F01-04)."""
+
 from __future__ import annotations
 
 from datetime import date

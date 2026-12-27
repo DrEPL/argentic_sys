@@ -1,4 +1,5 @@
 """Tests des alertes internes (les tests de la boîte d'envoi nécessitent MongoDB)."""
+
 from __future__ import annotations
 
 import smtplib
@@ -84,7 +85,9 @@ def test_alertes_groupees_et_envoyees_une_seule_fois(
 
 
 def test_echec_d_envoi_repris_au_passage_suivant(
-    boite: Collection, smtp: type[FauxSMTP], monkeypatch: pytest.MonkeyPatch,
+    boite: Collection,
+    smtp: type[FauxSMTP],
+    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     alertes.deposer(boite, "2026-07-17", "échec")

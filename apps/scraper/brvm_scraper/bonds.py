@@ -7,6 +7,7 @@ La duration se calcule ensuite depuis ces champs ; le rating vient d'ailleurs (D
 
 Usage : ``python -m brvm_scraper.bonds --date 2026-07-16``
 """
+
 from __future__ import annotations
 
 import argparse

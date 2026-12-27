@@ -1,4 +1,5 @@
 """brvm_agents — agents d'analyse BRVM (Risk Manager : Safety Score)."""
+
 from __future__ import annotations
 
 from .safety import compute_metrics, safety_scores

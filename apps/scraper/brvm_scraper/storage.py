@@ -1,4 +1,5 @@
 """Persistance des données ingérées : MongoDB (cotations) et MinIO (fichiers bruts)."""
+
 from __future__ import annotations
 
 import io

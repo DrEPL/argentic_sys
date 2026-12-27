@@ -8,6 +8,7 @@ journalisée avec son motif dans ``data_quality``.
 
 Toutes les écritures sont des upserts : une collecte peut être relancée sans risque.
 """
+
 from __future__ import annotations
 
 import logging

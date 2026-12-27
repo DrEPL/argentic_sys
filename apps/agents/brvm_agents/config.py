@@ -1,4 +1,5 @@
 """Configuration des agents BRVM (connexion MongoDB, alignée sur docker-compose)."""
+
 from __future__ import annotations
 
 import os

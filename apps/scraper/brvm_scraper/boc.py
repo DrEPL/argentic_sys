@@ -5,6 +5,7 @@ colonnes ; le parsing textuel est donc ambigu et produit des valeurs fausses
 silencieusement. On segmente les colonnes sur les **coordonnées x** des mots.
 Respecte le Crawl-delay de robots.txt. (Voir DECISIONS.md.)
 """
+
 from __future__ import annotations
 
 import io
@@ -31,8 +32,18 @@ from .models import StockQuote
 
 _TICKER_RE = re.compile(r"^[A-Z]{2,6}$")
 _MOIS = (
-    "janvier", "février", "mars", "avril", "mai", "juin",
-    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
 )
 _DATE_BULLETIN_RE = re.compile(
     rf"(\d{{1,2}})(?:er)?\s+({'|'.join(_MOIS)})\s+(\d{{4}})", re.IGNORECASE

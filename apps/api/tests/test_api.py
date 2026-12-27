@@ -1,4 +1,5 @@
 """Tests de l'API (TestClient in-process), sur une base MongoDB temporaire remplie ici."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -75,7 +76,9 @@ def test_list_stocks_classes_par_score() -> None:
     assert resp.status_code == 200
     # Du plus sûr au plus risqué, les titres sans score à la fin.
     assert [(s["ticker"], s["safety_score"]) for s in resp.json()] == [
-        ("SNTS", 80.0), ("NTLC", 55.0), ("ETIT", None),
+        ("SNTS", 80.0),
+        ("NTLC", 55.0),
+        ("ETIT", None),
     ]
 
 

@@ -1,4 +1,5 @@
 """Test de l'orientation et de la robustesse du Safety Score (sans base)."""
+
 from __future__ import annotations
 
 import pandas as pd

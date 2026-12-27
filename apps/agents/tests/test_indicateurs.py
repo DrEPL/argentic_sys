@@ -1,4 +1,5 @@
 """Tests des indicateurs techniques, comparés à des calculs de référence écrits à la main."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -64,8 +65,8 @@ def test_bollinger_stochastique_obv(barres: pd.DataFrame) -> None:
     vingt = barres["close"].tail(20).to_numpy()
     assert out["bollinger_haut"] == pytest.approx(vingt.mean() + 2 * vingt.std())
     fen = barres.tail(14)
-    attendu = 100 * (fen["close"].iloc[-1] - fen["low"].min()) / (
-        fen["high"].max() - fen["low"].min()
+    attendu = (
+        100 * (fen["close"].iloc[-1] - fen["low"].min()) / (fen["high"].max() - fen["low"].min())
     )
     assert out["stoch_k"] == pytest.approx(attendu)
     c, v = barres["close"].tolist(), barres["volume"].tolist()

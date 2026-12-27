@@ -1,4 +1,5 @@
 """Schémas de réponse de l'API (Pydantic)."""
+
 from __future__ import annotations
 
 from datetime import date as Date

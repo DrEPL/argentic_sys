@@ -1,4 +1,5 @@
 """CLI d'ingestion : ``python -m brvm_scraper --date 2026-07-16 [--out quotes.csv]``."""
+
 from __future__ import annotations
 
 import argparse

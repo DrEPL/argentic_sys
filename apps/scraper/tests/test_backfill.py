@@ -1,4 +1,5 @@
 """Tests unitaires du parseur OHLCV (backfill), sans réseau ni base."""
+
 from __future__ import annotations
 
 from datetime import date

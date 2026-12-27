@@ -1,4 +1,5 @@
 """Tests du calendrier des séances face à un point d'indice un jour férié (MongoDB requis)."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator

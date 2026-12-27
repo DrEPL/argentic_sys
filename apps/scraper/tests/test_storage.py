@@ -3,6 +3,7 @@
 Ignorés automatiquement si les services ne répondent pas (ex. CI sans docker),
 et utilisent des collections/buckets de test qu'ils nettoient ensuite.
 """
+
 from __future__ import annotations
 
 from datetime import date

@@ -8,6 +8,7 @@ parse les cotations et upsert dans ``market_data`` avec la référence de lignag
 
 Usage : ``python -m brvm_scraper.boc_backfill --from 2026-06-22 --to 2026-07-21``
 """
+
 from __future__ import annotations
 
 import argparse

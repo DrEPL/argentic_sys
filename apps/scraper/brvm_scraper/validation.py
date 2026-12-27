@@ -1,4 +1,5 @@
 """Contrôles qualité sur les cotations — détection d'anomalies (F01-04)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

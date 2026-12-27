@@ -1,4 +1,5 @@
 """Accès MongoDB pour l'API (client mutualisé + dépendance FastAPI)."""
+
 from __future__ import annotations
 
 from functools import lru_cache

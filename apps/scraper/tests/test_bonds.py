@@ -1,4 +1,5 @@
 """Test du parseur d'obligations (sur un BOC réel en fixture)."""
+
 from __future__ import annotations
 
 from datetime import date

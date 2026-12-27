@@ -1,4 +1,5 @@
 """Tests de la collecte du soir (les tests d'écriture nécessitent MongoDB)."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -79,7 +80,10 @@ def test_jours_recents_hors_week_end() -> None:
     jours = jours_recents(date(2026, 7, 21))
     assert len(jours) == 11
     assert jours[-4:] == [
-        date(2026, 7, 16), date(2026, 7, 17), date(2026, 7, 20), date(2026, 7, 21)
+        date(2026, 7, 16),
+        date(2026, 7, 17),
+        date(2026, 7, 20),
+        date(2026, 7, 21),
     ]
     # Le samedi, on cherche encore le bulletin du vendredi.
     assert jours_recents(date(2026, 7, 18))[-1] == date(2026, 7, 17)
@@ -123,13 +127,13 @@ def test_bulletin_refuse(db: Database) -> None:
 @needs_mongo
 def test_collecte_idempotente(db: Database) -> None:
     pdf = FIXTURE.read_bytes()
-    premier = collecter_seance(db, FauxObjets(), SEANCE, pdf)  # type: ignore[arg-type]
+    premier = collecter_seance(db, FauxObjets(), SEANCE, pdf)  # ty: ignore[invalid-argument-type]
     collections = ("market_data", "ohlcv_daily", "indices_daily", "bonds", "data_quality")
     tailles = {c: db[c].count_documents({}) for c in collections}
     assert premier["cotations"] == tailles["ohlcv_daily"] == 47
     assert tailles["indices_daily"] == 2 and tailles["bonds"] > 100
 
-    assert collecter_seance(db, FauxObjets(), SEANCE, pdf) == premier  # type: ignore[arg-type]
+    assert collecter_seance(db, FauxObjets(), SEANCE, pdf) == premier  # ty: ignore[invalid-argument-type]
     assert {c: db[c].count_documents({}) for c in collections} == tailles
     barre = db["ohlcv_daily"].find_one({"ticker": "NTLC"})
     assert barre is not None and barre["haut_bas_fiable"] is False
@@ -138,9 +142,7 @@ def test_collecte_idempotente(db: Database) -> None:
 @needs_mongo
 def test_rupture_de_serie_non_prolongee(db: Database) -> None:
     # Fractionnement non répercuté : la série est à 1000, le BOC repart de 100.
-    db["ohlcv_daily"].insert_one(
-        {"ticker": "TSTA", "date": datetime(2026, 7, 15), "close": 1000.0}
-    )
+    db["ohlcv_daily"].insert_one({"ticker": "TSTA", "date": datetime(2026, 7, 15), "close": 1000.0})
     journal: dict = {}
     assert _prolonger_series(db, [_quote()], SEANCE, {}, journal) == 0
     assert journal["TSTA"][0]["motif"] == "rupture_de_serie"
@@ -149,8 +151,15 @@ def test_rupture_de_serie_non_prolongee(db: Database) -> None:
 @needs_mongo
 def test_boc_garde_le_haut_bas_connu(db: Database) -> None:
     db["ohlcv_daily"].insert_one(
-        {"ticker": "TSTA", "date": datetime(2026, 7, 16), "open": 100.0, "high": 105.0,
-         "low": 99.0, "close": 101.0, "volume": 5.0}
+        {
+            "ticker": "TSTA",
+            "date": datetime(2026, 7, 16),
+            "open": 100.0,
+            "high": 105.0,
+            "low": 99.0,
+            "close": 101.0,
+            "volume": 5.0,
+        }
     )
     _prolonger_series(db, [_quote()], SEANCE, {}, {})
     barre = db["ohlcv_daily"].find_one({"ticker": "TSTA"})
@@ -165,8 +174,16 @@ def test_haut_bas_complete_si_cloture_concordante(
 ) -> None:
     for ticker, cloture in (("TSTA", 102.0), ("TSTB", 80.0)):
         db["ohlcv_daily"].insert_one(
-            {"ticker": ticker, "date": datetime(2026, 7, 16), "open": 100.0, "high": 102.0,
-             "low": 100.0, "close": cloture, "volume": 1.0, "haut_bas_fiable": False}
+            {
+                "ticker": ticker,
+                "date": datetime(2026, 7, 16),
+                "open": 100.0,
+                "high": 102.0,
+                "low": 100.0,
+                "close": cloture,
+                "volume": 1.0,
+                "haut_bas_fiable": False,
+            }
         )
     registre = {"TSTA": "", "TSTB": ""}
     monkeypatch.setattr("brvm_scraper.collecte.discover_tickers", lambda s: registre)
@@ -193,9 +210,7 @@ def test_indice_un_jour_ferie_ne_compte_pas(db: Database) -> None:
 
 
 @needs_mongo
-def test_bulletin_en_retard_repris_plus_tard(
-    db: Database, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bulletin_en_retard_repris_plus_tard(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     # Le 16 paraît, le 15 manque ; au passage suivant, le 15 est repris et le 16 n'est pas refait.
     veille, parus, faits = date(2026, 7, 15), {SEANCE}, []
 
@@ -221,8 +236,10 @@ def test_bulletin_en_retard_repris_plus_tard(
     # Historique venu du backfill, point d'indice du 15 compris : le BOC reste à collecter.
     for collection, ticker in (("ohlcv_daily", "TSTA"), ("indices_daily", "BRVMC")):
         db[collection].insert_many(
-            [{"ticker": ticker, "date": datetime(2026, 7, j), "source": {"key": "github/x"}}
-             for j in (14, 15)]
+            [
+                {"ticker": ticker, "date": datetime(2026, 7, j), "source": {"key": "github/x"}}
+                for j in (14, 15)
+            ]
         )
 
     bilan = collecter(SEANCE)

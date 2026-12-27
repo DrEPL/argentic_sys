@@ -12,6 +12,7 @@ Approximations v0 (voir DECISIONS.md) :
 
 Usage : ``python -m brvm_agents.safety``
 """
+
 from __future__ import annotations
 
 import argparse
@@ -64,7 +65,7 @@ def _series(
 
 
 def _log_returns(close: pd.Series) -> pd.Series:
-    return np.log(close / close.shift(1)).dropna()
+    return pd.Series(np.log(close / close.shift(1))).dropna()
 
 
 def derniere_seance(db: Database) -> datetime:
@@ -149,7 +150,7 @@ def store_scores(db: Database, scored: pd.DataFrame, as_of: datetime) -> int:
     ops = []
     for ticker, row in scored.iterrows():
         doc: dict[str, Any] = {
-            key: (float(val) if pd.notna(val) else None) for key, val in row.items()
+            str(key): (float(val) if pd.notna(val) else None) for key, val in row.items()
         }
         doc["ticker"] = ticker
         doc["date"] = as_of

@@ -1,4 +1,5 @@
 """Tests de l'enchaînement du batch, avec une base et un Redis factices."""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +24,8 @@ class FauxRuns:
 
     def find(self, filtre: dict) -> list[dict]:
         return [
-            d for i, d in self.docs.items()
+            d
+            for i, d in self.docs.items()
             if i in filtre["_id"]["$in"] and d["statut"] == filtre["statut"]
         ]
 
@@ -63,8 +65,11 @@ class Banc:
         self.devenus_fragiles: list[str] = []
 
     def jouer(
-        self, nouvelles: list[str], en_attente: tuple[str, ...] = (),
-        refusees: dict[str, str] | None = None, site: str | None = None,
+        self,
+        nouvelles: list[str],
+        en_attente: tuple[str, ...] = (),
+        refusees: dict[str, str] | None = None,
+        site: str | None = None,
     ) -> dict[str, Any]:
         self.appels.clear()
         self.disponibles = sorted({*self.disponibles, *nouvelles})
@@ -85,10 +90,12 @@ class Banc:
 
         return asyncio.run(
             batch._enchainer(
-                self.runs,  # type: ignore[arg-type]
-                self.boite,  # type: ignore[arg-type]
-                self.redis,  # type: ignore[arg-type]
-                "2026-07-17", False, lancer,
+                self.runs,  # ty: ignore[invalid-argument-type]
+                self.boite,  # ty: ignore[invalid-argument-type]
+                self.redis,  # ty: ignore[invalid-argument-type]
+                "2026-07-17",
+                False,
+                lancer,
             )
         )
 

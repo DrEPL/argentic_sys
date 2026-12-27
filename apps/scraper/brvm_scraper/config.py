@@ -1,4 +1,5 @@
 """Configuration de l'ingestion BRVM."""
+
 from __future__ import annotations
 
 import os

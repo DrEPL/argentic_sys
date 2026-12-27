@@ -6,6 +6,7 @@ email regroupe toutes les alertes en attente.
 
 Usage : ``python -m brvm_agents.alertes``  (envoie un email de test)
 """
+
 from __future__ import annotations
 
 import logging

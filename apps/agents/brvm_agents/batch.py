@@ -14,6 +14,7 @@ Usage :
     taskiq scheduler brvm_agents.batch:scheduler
     python -m brvm_agents.batch [--date AAAA-MM-JJ] [--forcer]     (sans worker)
 """
+
 from __future__ import annotations
 
 import argparse
@@ -21,7 +22,7 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
@@ -54,9 +55,7 @@ MESSAGE_RUPTURE = "fractionnement probable, série de cours non prolongée"
 # de 5 s posé par défaut par redis-py 8 fait tomber un worker inactif.
 broker = ListQueueBroker(
     REDIS_URL, queue_name="brvm:batch", socket_timeout=None
-).with_result_backend(
-    RedisAsyncResultBackend(REDIS_URL, result_ex_time=24 * 3600)
-)
+).with_result_backend(RedisAsyncResultBackend(REDIS_URL, result_ex_time=24 * 3600))
 scheduler = TaskiqScheduler(broker, sources=[LabelScheduleSource(broker)])
 
 Etape = AsyncTaskiqDecoratedTask[..., Any]
@@ -64,7 +63,7 @@ Lanceur = Callable[..., Awaitable[Any]]  # (étape, délai, *arguments)
 
 
 @contextmanager
-def _base() -> Iterator[Database]:
+def _base() -> Generator[Database]:
     client: MongoClient = MongoClient(MONGO_URI)
     try:
         yield client[MONGO_DB]
@@ -260,7 +259,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="brvm-batch", description="Lance le batch du soir tout de suite, sans worker."
     )
     parser.add_argument(
-        "--date", type=date.fromisoformat, default=datetime.now(UTC).date(),
+        "--date",
+        type=date.fromisoformat,
+        default=datetime.now(UTC).date(),
         help="Dernière séance à traiter, AAAA-MM-JJ (défaut : aujourd'hui)",
     )
     parser.add_argument(

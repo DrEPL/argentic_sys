@@ -11,6 +11,7 @@ Défauts de la source corrigés à l'ingestion (voir DECISIONS.md) :
 
 Usage : ``python -m brvm_scraper.backfill [--tickers SNTS ...] [--limit N] [--no-raw]``
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,9 +42,7 @@ def fetch_github(path: str, session: requests.Session | None = None) -> bytes | 
     """Télécharge un fichier du dépôt public. None si absent."""
     sess = session or requests.Session()
     try:
-        resp = sess.get(
-            f"{GITHUB_RAW}/{path}", headers=HTTP_HEADERS, timeout=HTTP_TIMEOUT_SECONDS
-        )
+        resp = sess.get(f"{GITHUB_RAW}/{path}", headers=HTTP_HEADERS, timeout=HTTP_TIMEOUT_SECONDS)
     except requests.RequestException:
         return None
     if resp.status_code == 200 and resp.content:
