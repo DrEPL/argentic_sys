@@ -62,6 +62,7 @@ class Banc:
         self.disponibles: list[str] = []
         self.panne: Exception | None = None
         self.anomalies: dict[str, list[str]] = {}
+        self.statuts: list[dict[str, str]] = []
         self.devenus_fragiles: list[str] = []
 
     def jouer(
@@ -82,6 +83,7 @@ class Banc:
                     "en_attente": list(en_attente),
                     "refusees": refusees or {},
                     "panne": site,
+                    "statuts": self.statuts,
                 }
             self.appels.append((etape.task_name, args[0]))
             if self.panne and etape.task_name == "batch.fiabilite":
@@ -173,6 +175,14 @@ def test_titres_a_probleme_signales_une_fois_par_mois(banc: Banc) -> None:
     banc.jouer(["2026-07-16", "2026-07-17"])
     messages = [d["message"] for d in banc.boite.docs.values()]
     assert messages == [f"TSTA : {batch.MESSAGE_RUPTURE}", f"TSTC : {batch.MESSAGE_FRAGILE}"]
+
+
+def test_changement_de_statut_signale(banc: Banc) -> None:
+    banc.statuts = [{"ticker": "SEMC", "statut": "suspendu", "depuis": "2026-07-16"}]
+    banc.jouer(["2026-07-17"])
+    assert [(d["seance"], d["message"]) for d in banc.boite.docs.values()] == [
+        ("2026-07-16", "SEMC : cotation suspendue")
+    ]
 
 
 def test_base_injoignable_signalee_directement(monkeypatch: pytest.MonkeyPatch) -> None:

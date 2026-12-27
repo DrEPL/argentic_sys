@@ -53,6 +53,8 @@ _INDICES_ENTETE = {
     "BRVMC": re.compile(r"BRVM COMPOSITE\s+(\d[\d ]*,\d+)"),
     "BRVM30": re.compile(r"BRVM 30\s+(\d[\d ]*,\d+)"),
 }
+# Mentions écrites à la place des cours (légende du bulletin) -> motif du journal de collecte.
+_MENTIONS = {"SP": "suspendu", "NC": "non_cote"}
 _FIELD_NAMES = (
     "cours_precedent",
     "ouverture",
@@ -189,14 +191,23 @@ def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
         return None
 
 
-def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
-    """Extrait les cotations actions d'un BOC (déduplique par ticker).
+def _parse_mention(cells: list[str]) -> tuple[str, str] | None:
+    """Ticker et motif d'une action sans cours du jour (suspendue ou non cotée), sinon None."""
+    if not _TICKER_RE.match(cells[0]):
+        return None
+    motifs = [_MENTIONS[c] for c in cells[2:] if c in _MENTIONS]
+    return (cells[0], motifs[0]) if motifs else None
+
+
+def lire_actions(pdf_bytes: bytes, day: Date) -> tuple[list[StockQuote], dict[str, str]]:
+    """Extrait d'un BOC les cotations actions et les titres sans cours (ticker -> motif).
 
     Les cotations actions sont contiguës en début de BOC (pages ~2-3). Dès qu'une page
     n'apporte plus de cotation après en avoir trouvé, on s'arrête : inutile de parser les
     ~15 pages suivantes (obligations, annexes). Gain de vitesse ~4x.
     """
     quotes: list[StockQuote] = []
+    sans_cours: dict[str, str] = {}
     seen: set[str] = set()
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
@@ -205,15 +216,22 @@ def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
                 lines.setdefault(round(word["top"] / 3), []).append(word)
             new_on_page = 0
             for key in sorted(lines):
-                row = sorted(lines[key], key=lambda w: w["x0"])
-                quote = _parse_row(_group_cells(row), day)
+                cells = _group_cells(sorted(lines[key], key=lambda w: w["x0"]))
+                if mention := _parse_mention(cells):
+                    sans_cours[mention[0]] = mention[1]
+                quote = _parse_row(cells, day)
                 if quote is not None and quote.ticker not in seen:
                     seen.add(quote.ticker)
                     quotes.append(quote)
                     new_on_page += 1
             if quotes and new_on_page == 0:
                 break
-    return quotes
+    return quotes, sans_cours
+
+
+def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
+    """Cotations actions d'un BOC, une par titre."""
+    return lire_actions(pdf_bytes, day)[0]
 
 
 def ingest_actions(day: Date, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[StockQuote]:

@@ -6,7 +6,7 @@ des Valeurs Mobilières** (BRVM, 8 pays UEMOA, 48 sociétés cotées).
 ## État
 
 Le scraper, le Safety Score (v0), l'API de lecture, une première version du batch du soir, ses
-alertes par email et l'intégration continue existent. Le Prédicteur, le Sentiment, le Conseiller, le
+alertes par email, le statut de cotation et l'intégration continue existent. Le Prédicteur, le Sentiment, le Conseiller, le
 dashboard et les notifications restent à construire. Les deux spikes sont terminés : seuls leurs
 rapports sont conservés.
 

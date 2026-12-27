@@ -13,8 +13,8 @@ rate limiting, plans SaaS.
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/health` | État + volumétrie des collections |
-| GET | `/stocks?date=&secteur=` | Actions + Safety Score, classées ; filtres date (état au JJ) et secteur |
-| GET | `/stocks/{ticker}?days=N` | Fiche : score, métriques de risque, historique récent |
+| GET | `/stocks?date=&secteur=` | Actions + Safety Score et statut de cotation, classées, titres radiés exclus ; filtres date (état au JJ) et secteur |
+| GET | `/stocks/{ticker}?days=N` | Fiche : score, métriques de risque, historique récent, suspensions et reprises |
 | GET | `/stocks/{ticker}/history?days=N` | Historique OHLCV |
 | GET | `/stocks/{ticker}/scores` | Courbe de sûreté (score au fil des calculs) |
 | GET | `/bonds?date=&type=` | Obligations d'une séance ; filtres date et type (souveraine/entreprise/fctc) |

@@ -31,14 +31,15 @@ from .boc import (
     BOCUnavailableError,
     SiteBRVMError,
     fetch_boc,
+    lire_actions,
     oublier_boc,
-    parse_actions,
     parse_entete,
 )
 from .bonds import BONDS_COLLECTION, parse_bonds
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
 from .indices import INDICES_COLLECTION
 from .models import DailyBar, StockQuote
+from .statuts import actualiser
 from .storage import MongoStore, ObjectStore
 from .validation import check_coherence
 
@@ -225,9 +226,11 @@ def _journaliser(db: Database, tickers: set[str], day: Date, journal: Journal) -
 
 def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -> dict[str, Any]:
     """Valide et range le BOC d'une séance dans toutes les collections concernées."""
-    brutes = parse_actions(pdf, day)
+    brutes, sans_cours = lire_actions(pdf, day)
     composite = _verifier_bulletin(db, pdf, brutes, day)
     quotes, journal = valider_cotations(brutes)
+    for ticker, motif in sans_cours.items():
+        journal[ticker] = [{"motif": motif, "detail": "aucun cours dans le bulletin"}]
     source = objets.source(objets.save_boc(day, pdf))
 
     def _store(collection: str, cles: tuple[str, ...] = ("ticker", "date")) -> MongoStore:
@@ -326,7 +329,8 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
         ``seances`` : bilans des séances collectées ; ``disponibles`` : toutes les séances
         récentes dont le BOC est rangé ; ``en_attente`` : jours sans bulletin (retard ou jour
         férié) ; ``refusees`` : bulletins refusés, avec le motif ; ``panne`` : motif si le site
-        de la BRVM n'a pas répondu, sinon None. Les jours non vérifiés ne sont dans aucune liste.
+        de la BRVM n'a pas répondu, sinon None ; ``statuts`` : titres suspendus, repris, radiés ou
+        admis. Les jours non vérifiés ne sont dans aucune liste.
 
     Raises
     ------
@@ -367,6 +371,7 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
             "en_attente": en_attente,
             "refusees": refusees,
             "panne": pannes[-1] if pannes else None,
+            "statuts": actualiser(db, _dt(jours[0])),
             "haut_bas_completes": completer_haut_bas(db, cible),
         }
     finally:

@@ -16,7 +16,7 @@ from brvm_scraper import (
     fetch_boc,
     parse_actions,
 )
-from brvm_scraper.boc import _to_float
+from brvm_scraper.boc import _parse_mention, _parse_row, _to_float
 
 FIXTURE = Path(__file__).parent / "fixtures" / "boc_20260716.pdf"
 SEANCE = date(2026, 7, 16)
@@ -57,6 +57,32 @@ def test_pas_de_valeurs_aberrantes(quotes: list) -> None:
 )
 def test_to_float(raw: str, expected: float | None) -> None:
     assert _to_float(raw) == expected
+
+
+# Lignes réelles des bulletins du 22/12/2026 (SICC, SEMC) et du 17/12/2026 (UNLC).
+@pytest.mark.parametrize(
+    ("ligne", "attendu"),
+    [
+        ("SICC|SICOR CI|8 400|SP|SP|0,00 %|8 400|154,55 %|1919 25-sept.-00", "suspendu"),
+        (
+            "SEMC|SONOCO METAL|1 495|SP|SP|0,00 %|1 495|113,57 %|14|28-déc.-21|0,94 % 837,31",
+            "suspendu",
+        ),
+        (
+            "UNLC|UNILEVER CI|45 000|NC|NC|0,00 %|45 000|31,48 %|1233|9-juil.-12|645,37",
+            "non_cote",
+        ),
+    ],
+)
+def test_action_sans_cours_reconnue(ligne: str, attendu: str) -> None:
+    cells = ligne.split("|")
+    assert _parse_mention(cells) == (cells[0], attendu)
+    assert _parse_row(cells, SEANCE) is None
+
+
+def test_mention_ignoree_hors_actions(quotes: list) -> None:
+    assert boc.lire_actions(FIXTURE.read_bytes(), SEANCE) == (quotes, {})
+    assert _parse_mention(["EOM.O10", "ETAT DU MALI", "10 000", "10 000", "NC"]) is None
 
 
 class FauxSite:

@@ -12,6 +12,8 @@ class StockSummary(BaseModel):
     nom: str | None = None
     secteur: str | None = None
     flottant_pct: float | None = None
+    statut: str = "cote"  # cote, suspendu ou radie
+    statut_depuis: Date | None = None
     safety_score: float | None = None
 
 
@@ -24,8 +26,18 @@ class OhlcvBar(BaseModel):
     volume: float
 
 
+class StatutPeriode(BaseModel):
+    """Changement de statut de cotation, avec l'avis officiel quand il est connu."""
+
+    statut: str
+    depuis: Date
+    avis: str | None = None
+    document: str | None = None
+
+
 class StockDetail(StockSummary):
     metrics: dict | None = None
+    statuts: list[StatutPeriode] = []
     history: list[OhlcvBar] = []
 
 

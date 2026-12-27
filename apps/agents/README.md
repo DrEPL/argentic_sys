@@ -8,7 +8,7 @@ score de fiabilité des données et le **Safety Score**.
 
 | Étape | Module | Collections écrites |
 |---|---|---|
-| Collecte | `brvm_scraper.collecte` | `market_data`, `bonds`, `ohlcv_daily`, `indices_daily`, `data_quality` |
+| Collecte | `brvm_scraper.collecte` | `market_data`, `bonds`, `ohlcv_daily`, `indices_daily`, `data_quality`, `instruments` (statut de cotation) |
 | Indicateurs | `indicateurs.py` | `indicators` |
 | Fiabilité | `fiabilite.py` | `data_quality` |
 | Safety Score | `safety.py` | `risk_scores` |
@@ -43,9 +43,10 @@ python -m brvm_agents.indicateurs
 ### Alertes par email (CDC F04-07)
 
 Le batch écrit à l'équipe quand le site de la BRVM est en panne, quand un bulletin est refusé ou
-introuvable depuis 5 jours, quand une étape échoue, et quand les données d'un titre deviennent peu
-fiables ou que sa série est rompue. Un seul email par passage regroupe les alertes. Elles sont
-gardées dans `alertes_internes` : un email qui ne part pas est renvoyé au passage suivant.
+introuvable depuis 5 jours, quand une étape échoue, quand un titre est suspendu, repris, radié ou
+admis, et quand ses données deviennent peu fiables ou que sa série est rompue. Un seul email par
+passage regroupe les alertes. Elles sont gardées dans `alertes_internes` : un email qui ne part pas
+est renvoyé au passage suivant.
 
 Renseigner `SMTP_USER` et `SMTP_PASSWORD` dans `.env` (voir `.env.example`), puis :
 

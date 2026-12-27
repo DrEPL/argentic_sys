@@ -5,6 +5,39 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-27 : Statut de cotation lu dans le BOC, historique tiré des avis
+
+**Décision** (F01-11) : `statuts.py` suit les suspensions, reprises, radiations et admissions des
+actions. Chaque fiche d'`instruments` porte une liste `statuts` (statut, date d'effet, numéro et PDF
+de l'avis). Aucune collection n'est ajoutée au modèle du CDC §4.4.
+
+**Sources** :
+- Le BOC fait foi au quotidien. Il écrit « SP » (suspendu) ou « NC » (non coté ce jour) à la place
+  des cours. Ces lignes étaient ignorées sans trace ; elles vont maintenant dans le journal de
+  `data_quality`. « NC » veut dire que le titre n'a pas été échangé : son statut ne change pas.
+- L'historique vient des avis officiels du dépôt public (`events.json`), chargés une fois avec
+  `python -m brvm_scraper.statuts`. Le BOC n'est en base que pour juin, juillet et décembre 2026.
+
+**Règles** :
+- Une suspension commence à la première séance sans cours à partir de l'avis. Elle finit au premier
+  cours après l'avis de reprise ou, sans avis de reprise (Oragroup en 2020), au premier cours publié.
+- Titre absent de 5 bulletins de suite : radié à partir du premier. La BRVM n'a pas de mention pour
+  ce cas et le dépôt public se trompe de date (Movis CI : octobre 2026 au lieu de juin 2025). C'est
+  donc une déduction, à vérifier quand l'alerte arrive.
+- Titre qui apparaît dans le BOC sans aucun cours antérieur : nouvelle admission.
+- Chaque changement est signalé une fois par email à l'équipe.
+
+**Constat** : SEMC et SICC sont suspendus depuis le 16/09/2026 (avis 270-2026 et 268-2026). Ils
+n'ont pas de cours, donc pas de Safety Score, comme le demande le CDC §2.2.3.
+
+**Limites** : pour une suspension future, le numéro et le PDF de l'avis arriveront avec l'ingestion
+quotidienne des avis (F01-03), ou en relançant la commande. Les avis de suspension du dépôt public
+commencent en 2018 : une suspension plus ancienne n'apparaît pas.
+
+**Décideurs** : Nick (27/12/2026) pour le périmètre, règles proposées à sa relecture.
+
+---
+
 ## 2026-12-27 : ruff et ty lancés avec uv
 
 **Décision** : trois vérifications avant chaque commit, sans aucune erreur, et dans l'intégration

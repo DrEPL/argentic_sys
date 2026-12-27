@@ -50,6 +50,11 @@ RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou jour
 CLE_PANNE = "panne_brvm:"
 MESSAGE_FRAGILE = f"données devenues peu fiables (score sous {fiabilite.SEUIL_FRAGILE})"
 MESSAGE_RUPTURE = "fractionnement probable, série de cours non prolongée"
+MESSAGES_STATUT = {
+    "suspendu": "cotation suspendue",
+    "cote": "reprise de la cotation, ou nouvelle admission",
+    "radie": "absent des derniers bulletins, radiation probable",
+}
 
 # Le worker attend ses messages par une lecture bloquante : sans socket_timeout=None, le délai
 # de 5 s posé par défaut par redis-py 8 fait tomber un worker inactif.
@@ -181,6 +186,8 @@ async def _enchainer(
         for s in collecte["seances"]:
             rompus = [t for t, motifs in s["anomalies"].items() if "rupture_de_serie" in motifs]
             await _signaler_titres(boite, s["seance"], rompus, MESSAGE_RUPTURE)
+        for c in collecte["statuts"]:
+            await _signaler_titres(boite, c["depuis"], [c["ticker"]], MESSAGES_STATUT[c["statut"]])
 
         # À publier : les séances nouvelles ou inachevées, et toutes celles qui les suivent,
         # dont les calculs changent quand un bulletin arrive après coup.

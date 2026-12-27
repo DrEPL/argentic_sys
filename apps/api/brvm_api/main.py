@@ -27,6 +27,7 @@ from .models import (
     MoverItem,
     OhlcvBar,
     ScorePoint,
+    StatutPeriode,
     StockDetail,
     StockSummary,
 )
@@ -55,6 +56,20 @@ def _scores_as_of(db: Database, requested: Date | None = None) -> dict[str, dict
     if day is None:
         return {}
     return {d["ticker"]: d for d in db["risk_scores"].find({"date": day}, {"_id": 0})}
+
+
+def _statuts(instrument: dict, requested: Date | None = None) -> list[StatutPeriode]:
+    """Changements de statut de cotation connus à la date demandée, du plus ancien au dernier."""
+    periodes = [
+        StatutPeriode(**{**s, "depuis": s["depuis"].date()}) for s in instrument.get("statuts", [])
+    ]
+    return [p for p in periodes if requested is None or p.depuis <= requested]
+
+
+def _statut_actuel(statuts: list[StatutPeriode]) -> dict[str, Any]:
+    if not statuts:
+        return {}
+    return {"statut": statuts[-1].statut, "statut_depuis": statuts[-1].depuis}
 
 
 def _to_bar(doc: dict) -> OhlcvBar:
@@ -108,7 +123,10 @@ def list_stocks(
     secteur: str | None = Query(None, description="Filtre par secteur"),
     db: Database = Depends(get_db),
 ) -> list[StockSummary]:
-    """Les actions cotées avec leur Safety Score, classées de la plus sûre à la plus risquée."""
+    """Les actions avec leur Safety Score, classées de la plus sûre à la plus risquée.
+
+    Un titre suspendu n'a pas de score et finit la liste ; un titre radié n'y est plus.
+    """
     scores = _scores_as_of(db, date)
     instruments = {d["ticker"]: d for d in db["instruments"].find({}, {"_id": 0})}
     summaries = [
@@ -118,9 +136,11 @@ def list_stocks(
             secteur=instruments.get(tk, {}).get("secteur"),
             flottant_pct=instruments.get(tk, {}).get("flottant_pct"),
             safety_score=scores.get(tk, {}).get("safety_score"),
+            **_statut_actuel(_statuts(instruments.get(tk, {}), date)),
         )
         for tk in set(scores) | set(instruments)
     ]
+    summaries = [s for s in summaries if s.statut != "radie"]
     if secteur:
         summaries = [s for s in summaries if s.secteur and secteur.upper() in s.secteur.upper()]
     summaries.sort(key=lambda s: (s.safety_score is not None, s.safety_score or 0.0), reverse=True)
@@ -143,6 +163,7 @@ def stock_detail(
     if not inst and not score and not docs:
         raise HTTPException(status_code=404, detail=f"Titre inconnu : {ticker}")
     metrics = {k: score[k] for k in _METRIC_KEYS if k in score} or None
+    statuts = _statuts(inst)
     return StockDetail(
         ticker=ticker,
         nom=inst.get("nom"),
@@ -150,6 +171,8 @@ def stock_detail(
         flottant_pct=inst.get("flottant_pct"),
         safety_score=score.get("safety_score"),
         metrics=metrics,
+        statuts=statuts,
+        **_statut_actuel(statuts),
         history=[_to_bar(d) for d in reversed(docs)],
     )
 

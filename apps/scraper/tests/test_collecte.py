@@ -10,7 +10,7 @@ import pytest
 from pymongo.database import Database
 
 from brvm_scraper import DailyBar, StockQuote, config
-from brvm_scraper.boc import BOCUnavailableError, SiteBRVMError, parse_entete
+from brvm_scraper.boc import BOCUnavailableError, SiteBRVMError, lire_actions, parse_entete
 from brvm_scraper.collecte import (
     CollecteError,
     _prolonger_series,
@@ -137,6 +137,19 @@ def test_collecte_idempotente(db: Database) -> None:
     assert {c: db[c].count_documents({}) for c in collections} == tailles
     barre = db["ohlcv_daily"].find_one({"ticker": "NTLC"})
     assert barre is not None and barre["haut_bas_fiable"] is False
+
+
+@needs_mongo
+def test_titre_suspendu_journalise(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    pdf = FIXTURE.read_bytes()
+    quotes, _ = lire_actions(pdf, SEANCE)
+    lues = ([q for q in quotes if q.ticker != "SEMC"], {"SEMC": "suspendu"})
+    monkeypatch.setattr("brvm_scraper.collecte.lire_actions", lambda pdf, day: lues)
+    bilan = collecter_seance(db, FauxObjets(), SEANCE, pdf)  # ty: ignore[invalid-argument-type]
+    assert bilan["cotations"] == 46 and bilan["anomalies"] == {"SEMC": ["suspendu"]}
+    note = db["data_quality"].find_one({"ticker": "SEMC"})
+    assert note is not None and note["journal"][0]["motif"] == "suspendu"
+    assert db["ohlcv_daily"].find_one({"ticker": "SEMC"}) is None
 
 
 @needs_mongo

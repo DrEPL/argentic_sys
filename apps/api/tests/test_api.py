@@ -29,6 +29,10 @@ def _barre(ticker: str, jour: datetime, cours: float) -> dict:
 
 def _remplir(db: Database) -> None:
     db["instruments"].insert_many([{"ticker": t, "nom": f"Société {t}"} for t in COURS])
+    suspension = {"statut": "suspendu", "depuis": SEANCE, "avis": "270-2026", "document": "a.pdf"}
+    db["instruments"].update_one({"ticker": "ETIT"}, {"$set": {"statuts": [suspension]}})
+    radiation = {"statut": "radie", "depuis": SEANCE}
+    db["instruments"].insert_one({"ticker": "SVOC", "statuts": [radiation]})
     for rang, jour in enumerate((VEILLE, SEANCE)):
         db["ohlcv_daily"].insert_many([_barre(t, jour, c[rang]) for t, c in COURS.items()])
         db["indices_daily"].insert_one(_barre("BRVMC", jour, 480.0 + rang))
@@ -80,6 +84,21 @@ def test_list_stocks_classes_par_score() -> None:
         ("NTLC", 55.0),
         ("ETIT", None),
     ]
+
+
+def test_statut_de_cotation() -> None:
+    statuts = {s["ticker"]: (s["statut"], s["statut_depuis"]) for s in client.get("/stocks").json()}
+    assert statuts["SNTS"] == ("cote", None)
+    assert statuts["ETIT"] == ("suspendu", "2026-07-16")
+    assert "SVOC" not in statuts  # radié
+
+    # La veille, ETIT cotait encore et SVOC n'était pas radié.
+    veille = client.get("/stocks", params={"date": "2026-07-15"}).json()
+    assert {s["ticker"]: s["statut"] for s in veille} == dict.fromkeys([*COURS, "SVOC"], "cote")
+
+    detail = client.get("/stocks/ETIT").json()
+    assert detail["statut"] == "suspendu"
+    assert [(s["depuis"], s["avis"]) for s in detail["statuts"]] == [("2026-07-16", "270-2026")]
 
 
 def test_stock_detail() -> None:

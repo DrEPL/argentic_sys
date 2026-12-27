@@ -17,6 +17,7 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
 - ✅ Backfill des **indices** BRVM (Composite, BRVM-30, sectoriels) dans `indices_daily` — 18 indices, ~50 k points.
 - ✅ **Obligations** (BOC) dans `bonds` : code, taux, échéance, période, prochain coupon, type (souveraine/entreprise/FCTC) — 204/séance.
+- ✅ **Statut de cotation** dans `instruments` : suspensions, reprises, radiations et admissions, lues chaque soir dans le BOC (mention « SP ») et complétées par les avis officiels (F01-11).
 - ⏳ À venir : compléter le flottant (~19 fiches) ; rating obligataire (Bloomfield/WARA).
 
 ## Installation
@@ -55,6 +56,9 @@ python -m brvm_scraper.fiches
 
 # Backfill des indices BRVM (Composite, BRVM-30, sectoriels) dans indices_daily
 python -m brvm_scraper.indices
+
+# Historique des suspensions, reprises et admissions depuis les avis BRVM (relançable)
+python -m brvm_scraper.statuts
 
 # Obligations d'une séance (BOC) dans la collection bonds
 python -m brvm_scraper.bonds --date 2026-07-16
@@ -98,12 +102,13 @@ brvm_scraper/
   fiches.py       enrichit instruments (flottant, actions, secteur) via les fiches BRVM
   indices.py      backfill des indices BRVM -> indices_daily (marché de référence pour le beta)
   collecte.py     collecte du soir : BOC -> toutes les collections, rattrapage, journal qualité
+  statuts.py      statut de cotation (F01-11) -> liste statuts d'instruments
   bonds.py        ingestion des obligations (BOC) -> collection bonds
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
 
 Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlcv_daily`
-(série OHLCV historique) et `instruments` (référentiel ticker -> nom).
+(série OHLCV historique) et `instruments` (référentiel ticker -> nom, flottant, statuts).
 Voir DECISIONS.md.
 ```
 
