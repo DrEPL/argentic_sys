@@ -131,7 +131,7 @@ def test_archiver_pdf(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     assert db["corporate_events"].count_documents({"archive.key": "avis/commun.pdf"}) == 2
 
     demandes.clear()
-    assert archiver_pdf(db, objets) == 1  # ty: ignore[invalid-argument-type]
+    assert archiver_pdf(db, objets, 10) == 1  # ty: ignore[invalid-argument-type]
     assert demandes == ["communique_1.pdf", "panne.pdf"]  # celui qui échoue passe en dernier
     assert objets.cles == ["avis/commun.pdf", "avis/communique_1.pdf"]
 
@@ -149,7 +149,7 @@ def test_dividendes_archives_avant_les_rapports_annuels(
     ranger_avis(db, lire_registre(_registre(*evenements)))
     monkeypatch.setattr(avis, "telecharger_pdf", lambda session, url: b"%PDF")
     objets = FauxObjets()
-    archiver_pdf(db, objets)  # ty: ignore[invalid-argument-type]
+    archiver_pdf(db, objets, 10)  # ty: ignore[invalid-argument-type]
     assert objets.cles == [
         f"avis/{nom}.pdf" for nom in ("fractionnement", "paiement", "communique", "rapport_annuel")
     ]
@@ -167,7 +167,7 @@ def test_archivage_arrete_si_le_site_est_en_panne(
         raise SiteBRVMError("délai de réponse dépassé")
 
     monkeypatch.setattr(avis, "telecharger_pdf", telecharger)
-    assert archiver_pdf(db, FauxObjets()) == 0  # ty: ignore[invalid-argument-type]
+    assert archiver_pdf(db, FauxObjets(), 10) == 0  # ty: ignore[invalid-argument-type]
     assert len(demandes) == avis.PANNES_MAX
 
 
@@ -183,7 +183,7 @@ def test_mise_a_jour_complete_les_statuts(db: Database, monkeypatch: pytest.Monk
     db["instruments"].insert_one({"ticker": "SICC", "statuts": [suspension]})
     db["ohlcv_daily"].insert_one({"ticker": "SICC", "date": datetime(2026, 9, 15)})
     objets = FauxObjets()
-    assert mettre_a_jour(db, objets, 0)["nouveaux"] == 1  # ty: ignore[invalid-argument-type]
+    assert mettre_a_jour(db, objets)["nouveaux"] == 1  # ty: ignore[invalid-argument-type]
     fiche = db["instruments"].find_one({"ticker": "SICC"})
     assert fiche is not None and fiche["statuts"] == [suspension]
 
@@ -191,12 +191,13 @@ def test_mise_a_jour_complete_les_statuts(db: Database, monkeypatch: pytest.Monk
     fichiers["events.json"] = _registre(
         _evenement(1), _evenement(17, avis_268, category="trading_suspension")
     )
-    mettre_a_jour(db, objets, 0)  # ty: ignore[invalid-argument-type]
+    mettre_a_jour(db, objets)  # ty: ignore[invalid-argument-type]
     fiche = db["instruments"].find_one({"ticker": "SICC"})
     assert fiche is not None
     assert fiche["statuts"] == [suspension | {"avis": "268-2026", "document": URL + avis_268}]
-    assert objets.cles[:2] == ["github/harzat/events.json", "github/harzat/dividendes.json"]
+    # Sans demande explicite, aucun PDF n'est archivé : l'archive attend le serveur.
+    assert objets.cles == ["github/harzat/events.json", "github/harzat/dividendes.json"] * 2
 
     del fichiers["dividendes.json"]
     with pytest.raises(RegistreError, match="injoignable"):
-        mettre_a_jour(db, objets, 0)  # ty: ignore[invalid-argument-type]
+        mettre_a_jour(db, objets)  # ty: ignore[invalid-argument-type]

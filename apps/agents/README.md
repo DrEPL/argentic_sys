@@ -12,7 +12,7 @@ score de fiabilité des données et le **Safety Score**.
 | Indicateurs | `indicateurs.py` | `indicators` |
 | Fiabilité | `fiabilite.py` | `data_quality` |
 | Safety Score | `safety.py` | `risk_scores` |
-| Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends`, 40 PDF dans MinIO |
+| Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends` |
 
 Il passe cinq fois par jour (7 h, 13 h, 17 h, 19 h et 21 h, heure d'Abidjan), week-end compris, car
 la BRVM publie souvent le BOC en retard. Chaque passage traite tous les bulletins manquants des 10

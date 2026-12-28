@@ -1,9 +1,10 @@
 """Avis officiels de la BRVM : classement, archivage des PDF (CDC F01-03).
 
 Le dépôt public suit chaque jour les pages d'avis de la BRVM. ``ranger_avis`` recopie son registre
-dans ``corporate_events``, avec notre propre classement en familles. ``archiver_pdf`` télécharge
-ensuite les documents depuis brvm.org, qui impose 10 secondes entre deux requêtes : le batch en
-archive quelques-uns par passage, jusqu'à avoir tout l'historique (environ 6 300 PDF et 7 Go).
+dans ``corporate_events``, avec notre propre classement en familles et le lien vers chaque PDF.
+
+``archiver_pdf`` copie ces documents dans MinIO, à la demande seulement : l'archive (environ 6 300
+PDF et 7 Go) attend le serveur, et le batch n'y touche pas (voir DECISIONS.md).
 
 Usage :
     python -m brvm_scraper.avis             (avis et dividendes, sans PDF ; relançable)
@@ -33,7 +34,6 @@ from .storage import ObjectStore
 logger = logging.getLogger(__name__)
 
 AVIS_COLLECTION = "corporate_events"
-PDF_PAR_PASSAGE = 40  # environ 8 minutes ; avec 5 passages par jour, l'historique prend un mois
 PANNES_MAX = 2  # échecs de suite avant de ne plus interroger le site
 # Documents de la BRVM pas encore archivés. Les quelques liens vers RichBourse ne sont pas repris.
 A_ARCHIVER = {
@@ -153,7 +153,7 @@ def ranger_avis(db: Database, avis: list[dict[str, Any]]) -> list[dict[str, Any]
     return [a for a in avis if a["_id"] not in connus]
 
 
-def archiver_pdf(db: Database, objets: ObjectStore, maximum: int = PDF_PAR_PASSAGE) -> int:
+def archiver_pdf(db: Database, objets: ObjectStore, maximum: int) -> int:
     """Archive dans MinIO les PDF qui manquent encore. Retourne le nombre de PDF rangés.
 
     Le champ ``archive`` de l'avis porte la référence du fichier ; il vaut None quand la BRVM ne
@@ -200,14 +200,14 @@ def archiver_pdf(db: Database, objets: ObjectStore, maximum: int = PDF_PAR_PASSA
     return ranges
 
 
-def mettre_a_jour(db: Database, objets: ObjectStore, pdf: int = PDF_PAR_PASSAGE) -> dict[str, Any]:
+def mettre_a_jour(db: Database, objets: ObjectStore, pdf: int = 0) -> dict[str, Any]:
     """Met à jour les avis, les dividendes et les références d'avis des statuts de cotation.
 
     Returns
     -------
     dict
         ``avis`` : nombre d'avis en base ; ``nouveaux`` : avis ajoutés ; ``dividendes`` : bilan de
-        ``ranger_dividendes`` ; ``pdf`` : PDF archivés pendant ce passage.
+        ``ranger_dividendes`` ; ``pdf`` : PDF archivés, au plus le nombre demandé.
 
     Raises
     ------

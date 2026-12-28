@@ -49,7 +49,6 @@ CLE_VERROU = "brvm:batch_du_soir:verrou"
 DUREE_VERROU = 2 * 3600  # secondes ; ne sert que si le worker meurt sans libérer le verrou
 DELAI_COLLECTE = 25 * 60  # rattrapage compris, avec 10 s d'attente entre deux requêtes BRVM
 DELAI_CALCUL = 6 * 60
-DELAI_AVIS = 25 * 60  # une quarantaine de PDF, avec 10 s d'attente entre deux requêtes BRVM
 RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou jour férié)
 CLE_PANNE = "panne_brvm:"
 MESSAGE_FRAGILE = f"données devenues peu fiables (score sous {fiabilite.SEUIL_FRAGILE})"
@@ -110,7 +109,7 @@ def etape_safety_score(seance: str) -> int:
 
 @broker.task(task_name="batch.avis")
 def etape_avis() -> dict[str, Any]:
-    """Avis officiels, dividendes et quelques PDF à archiver. Aucun score n'en dépend encore."""
+    """Avis officiels et dividendes, sans archiver les PDF. Aucun score n'en dépend encore."""
     with _base() as db:
         return mettre_a_jour(db, ObjectStore())
 
@@ -239,7 +238,7 @@ async def _enchainer(
 async def _suivre_avis(boite: Collection, cible: str, lancer: Lanceur) -> dict[str, Any] | None:
     """Met à jour avis et dividendes. Un échec alerte une fois par jour, sans bloquer les scores."""
     try:
-        return await lancer(etape_avis, DELAI_AVIS)
+        return await lancer(etape_avis, DELAI_CALCUL)
     except Exception as exc:
         logger.exception("Avis et dividendes non mis à jour")
         message = f"avis et dividendes non mis à jour : {exc or type(exc).__name__}"

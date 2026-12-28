@@ -18,7 +18,7 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Backfill des **indices** BRVM (Composite, BRVM-30, sectoriels) dans `indices_daily` — 18 indices, ~50 k points.
 - ✅ **Obligations** (BOC) dans `bonds` : code, taux, échéance, période, prochain coupon, type (souveraine/entreprise/FCTC) — 204/séance.
 - ✅ **Statut de cotation** dans `instruments` : suspensions, reprises, radiations et admissions, lues chaque soir dans le BOC (mention « SP ») et complétées par les avis officiels (F01-11).
-- ✅ **Avis officiels** dans `corporate_events` : environ 7 500 avis depuis 1998, classés en neuf familles, PDF archivés peu à peu dans MinIO (F01-03).
+- ✅ **Avis officiels** dans `corporate_events` : environ 7 500 avis depuis 1998, classés en neuf familles, avec le lien vers chaque PDF (F01-03). L'archivage des PDF attend le serveur.
 - ✅ **Dividendes** dans `dividends` : brut, net, détachement et paiement par titre et par exercice, comparés au BOC (F01-03).
 - ⏳ À venir : compléter le flottant (~19 fiches) ; rating obligataire (Bloomfield/WARA).
 
@@ -62,8 +62,10 @@ python -m brvm_scraper.indices
 # Historique des suspensions, reprises et admissions depuis les avis BRVM (relançable)
 python -m brvm_scraper.statuts
 
-# Avis officiels et dividendes (relançable), avec l'archivage de 500 PDF en plus (environ 1 h 45)
+# Avis officiels et dividendes (relançable)
 python -m brvm_scraper.avis
+
+# ... et archiver 500 PDF dans MinIO (environ 1 h 45). À garder pour le serveur : 7 Go en tout
 python -m brvm_scraper.avis --pdf 500
 
 # Obligations d'une séance (BOC) dans la collection bonds
@@ -109,7 +111,7 @@ brvm_scraper/
   indices.py      backfill des indices BRVM -> indices_daily (marché de référence pour le beta)
   collecte.py     collecte du soir : BOC -> toutes les collections, rattrapage, journal qualité
   statuts.py      statut de cotation (F01-11) -> liste statuts d'instruments
-  avis.py         avis officiels (F01-03) -> corporate_events, PDF -> MinIO
+  avis.py         avis officiels (F01-03) -> corporate_events ; PDF -> MinIO à la demande
   dividendes.py   dividendes du dépôt public et du BOC -> dividends
   bonds.py        ingestion des obligations (BOC) -> collection bonds
   __main__.py     CLI d'ingestion (--store / --link)

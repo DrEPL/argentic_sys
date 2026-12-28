@@ -5,7 +5,7 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
-## 2026-12-28 : Avis officiels classés, PDF archivés, dividendes brut et net
+## 2026-12-28 : Avis officiels classés, dividendes brut et net
 
 **Décision** (F01-03) : `avis.py` et `dividendes.py` remplissent `corporate_events` et `dividends`,
 les deux collections prévues par le CDC §4.4. Le batch les met à jour à chaque passage, après les
@@ -31,19 +31,22 @@ scores : aucun n'en dépend encore, donc un échec déclenche une alerte sans ri
 - Paiement que seul le BOC connaît : l'exercice est supposé être l'année précédant le paiement, ce
   qui est vrai pour 326 des 328 fiches. Une annonce non reconnue part par email, une seule fois.
 
-**Archive des PDF** : environ 6 300 documents et 7 Go, dont 4 Go de rapports annuels (estimation sur
-36 PDF). brvm.org impose 10 secondes entre deux requêtes. Le batch en prend 40 par passage : les avis
-de dividende et d'opérations sur titres d'abord (3 jours), les rapports annuels en dernier, soit un
-mois en tout. `python -m brvm_scraper.avis --pdf N` permet d'aller plus vite.
+**Archive des PDF, suspendue jusqu'à l'arrivée du serveur** (écart provisoire avec F01-03) : chaque
+avis garde le lien vers son document, mais le batch ne télécharge rien. L'archive complète compte
+environ 6 300 documents et 7 Go, dont 4 Go de rapports annuels (estimation sur 36 PDF), et prend une
+vingtaine d'heures : brvm.org impose 10 secondes entre deux requêtes. Le code est prêt :
+`python -m brvm_scraper.avis --pdf N` archive N documents, les avis de dividende et d'opérations sur
+titres d'abord, les rapports annuels en dernier.
 
 **Limites** :
 - Les avis dépendent du dépôt public. S'il s'arrête, seuls les dividendes du BOC continuent.
 - La plupart des avis sont des images scannées : les lire demande l'OCR prévu pour la recherche
   documentaire (CDC §2.2.5). D'ici là, les montants absents des sources ci-dessus restent vides.
 - Les montants sont ceux de l'époque : le rendement devra tenir compte des fractionnements (F01-07).
-- 72 avis n'ont pas de document et 6 pointent vers RichBourse : ils ne sont pas archivés.
+- 72 avis n'ont pas de document et 6 pointent vers RichBourse : ils ne seront pas archivés.
 
-**Décideurs** : Nick (28/12/2026) pour le périmètre, règles proposées à sa relecture.
+**Décideurs** : Nick (28/12/2026) pour le périmètre et l'archive suspendue, règles proposées à sa
+relecture.
 
 ---
 
