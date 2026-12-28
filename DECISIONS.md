@@ -5,6 +5,48 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-28 : Avis officiels classés, PDF archivés, dividendes brut et net
+
+**Décision** (F01-03) : `avis.py` et `dividendes.py` remplissent `corporate_events` et `dividends`,
+les deux collections prévues par le CDC §4.4. Le batch les met à jour à chaque passage, après les
+scores : aucun n'en dépend encore, donc un échec déclenche une alerte sans rien bloquer.
+
+**Sources** :
+- Les 7 501 avis et les 328 dividendes (exercices 2015 à 2025) viennent du dépôt public, qui suit
+  chaque jour les pages de la BRVM. Le classement en neuf familles est le nôtre, et les textes
+  rédigés par le dépôt public ne sont pas repris.
+- Le BOC annonce chaque paiement dans « Opérations en cours », avec le brut et le taux de retenue,
+  ou avec le net. Sa colonne « Dernier dividende payé » sert à confirmer le net.
+
+**Règles pour les dividendes** :
+- Une fiche par titre et par exercice. Le net est celui d'une personne physique.
+- Ordre de confiance : avis lu, puis BOC, puis calendrier de la BRVM. L'annonce du BOC la plus
+  récente l'emporte. Exemple : Ecobank TG, 0,9 F au calendrier, corrigé à 0,9184 F par le BOC.
+- Un brut n'est jamais recalculé. Il n'est connu que pour 41 fiches, toutes à partir de l'exercice
+  2024 : les avis plus anciens que nous avons lus ne donnent que le net.
+- `confirme` compare le net au BOC à 1 % près : vrai, faux (la valeur du BOC est dans `net_boc`), ou
+  vide si aucun bulletin collecté n'en parle.
+- Une date incohérente est gardée et signalée dans `anomalies_dates` (14 fiches). Exemple : SOGB,
+  exercice 2025, détachement un dimanche, avant même l'avis.
+- Paiement que seul le BOC connaît : l'exercice est supposé être l'année précédant le paiement, ce
+  qui est vrai pour 326 des 328 fiches. Une annonce non reconnue part par email, une seule fois.
+
+**Archive des PDF** : environ 6 300 documents et 7 Go, dont 4 Go de rapports annuels (estimation sur
+36 PDF). brvm.org impose 10 secondes entre deux requêtes. Le batch en prend 40 par passage : les avis
+de dividende et d'opérations sur titres d'abord (3 jours), les rapports annuels en dernier, soit un
+mois en tout. `python -m brvm_scraper.avis --pdf N` permet d'aller plus vite.
+
+**Limites** :
+- Les avis dépendent du dépôt public. S'il s'arrête, seuls les dividendes du BOC continuent.
+- La plupart des avis sont des images scannées : les lire demande l'OCR prévu pour la recherche
+  documentaire (CDC §2.2.5). D'ici là, les montants absents des sources ci-dessus restent vides.
+- Les montants sont ceux de l'époque : le rendement devra tenir compte des fractionnements (F01-07).
+- 72 avis n'ont pas de document et 6 pointent vers RichBourse : ils ne sont pas archivés.
+
+**Décideurs** : Nick (28/12/2026) pour le périmètre, règles proposées à sa relecture.
+
+---
+
 ## 2026-12-27 : Statut de cotation lu dans le BOC, historique tiré des avis
 
 **Décision** (F01-11) : `statuts.py` suit les suspensions, reprises, radiations et admissions des
@@ -30,8 +72,8 @@ de l'avis). Aucune collection n'est ajoutée au modèle du CDC §4.4.
 **Constat** : SEMC et SICC sont suspendus depuis le 16/09/2026 (avis 270-2026 et 268-2026). Ils
 n'ont pas de cours, donc pas de Safety Score, comme le demande le CDC §2.2.3.
 
-**Limites** : pour une suspension future, le numéro et le PDF de l'avis arriveront avec l'ingestion
-quotidienne des avis (F01-03), ou en relançant la commande. Les avis de suspension du dépôt public
+**Limites** : pour une suspension future, le numéro et le PDF de l'avis arrivent avec l'ingestion
+quotidienne des avis (F01-03, voir l'entrée du 28/12/2026). Les avis de suspension du dépôt public
 commencent en 2018 : une suspension plus ancienne n'apparaît pas.
 
 **Décideurs** : Nick (27/12/2026) pour le périmètre, règles proposées à sa relecture.

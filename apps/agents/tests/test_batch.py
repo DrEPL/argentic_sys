@@ -63,6 +63,7 @@ class Banc:
         self.panne: Exception | None = None
         self.anomalies: dict[str, list[str]] = {}
         self.statuts: list[dict[str, str]] = []
+        self.annonces: list[str] = []
         self.devenus_fragiles: list[str] = []
 
     def jouer(
@@ -78,7 +79,14 @@ class Banc:
         async def lancer(etape: batch.Etape, delai: float, *args: Any) -> Any:
             if etape.task_name == "batch.collecte":
                 return {
-                    "seances": [{"seance": j, "anomalies": self.anomalies} for j in nouvelles],
+                    "seances": [
+                        {
+                            "seance": j,
+                            "anomalies": self.anomalies,
+                            "dividendes_a_verifier": self.annonces,
+                        }
+                        for j in nouvelles
+                    ],
                     "disponibles": self.disponibles,
                     "en_attente": list(en_attente),
                     "refusees": refusees or {},
@@ -182,6 +190,31 @@ def test_changement_de_statut_signale(banc: Banc) -> None:
     banc.jouer(["2026-07-17"])
     assert [(d["seance"], d["message"]) for d in banc.boite.docs.values()] == [
         ("2026-07-16", "SEMC : cotation suspendue")
+    ]
+
+
+def test_dividende_a_verifier_signale_une_fois(banc: Banc) -> None:
+    banc.annonces = ["SIB : Paiement de dividendes exceptionnels"]
+    banc.jouer(["2026-07-16", "2026-07-17"])
+    assert [d["message"] for d in banc.boite.docs.values()] == [
+        "dividende à vérifier dans le bulletin : SIB : Paiement de dividendes exceptionnels"
+    ]
+
+
+def test_avis_non_mis_a_jour_sans_bloquer(banc: Banc) -> None:
+    async def lancer(etape: batch.Etape, delai: float, *args: Any) -> Any:
+        assert etape.task_name == "batch.avis"
+        raise RuntimeError("dépôt public injoignable")
+
+    async def deux_passages() -> list[dict | None]:
+        return [
+            await batch._suivre_avis(banc.boite, "2026-07-17", lancer)  # ty: ignore[invalid-argument-type]
+            for _ in range(2)
+        ]
+
+    assert asyncio.run(deux_passages()) == [None, None]
+    assert [d["message"] for d in banc.boite.docs.values()] == [
+        "avis et dividendes non mis à jour : dépôt public injoignable"
     ]
 
 

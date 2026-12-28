@@ -2,7 +2,8 @@
 
 Le BOC n'est disponible qu'à partir de ~2018 (voir docs/spikes/RAPPORT_SPIKE.md). Pour chaque
 séance : télécharge le PDF (respecte le Crawl-delay + cache disque), l'archive dans MinIO,
-parse les cotations et upsert dans ``market_data`` avec la référence de lignage.
+parse les cotations et upsert dans ``market_data`` avec la référence de lignage. Les dividendes
+annoncés vont dans ``dividends``.
 
 ⚠️ Un backfill complet (2018 -> présent, ~2000 séances × 10 s de Crawl-delay) prend ~5-6 h.
 
@@ -14,7 +15,8 @@ from __future__ import annotations
 import argparse
 from datetime import date, datetime, timedelta
 
-from .boc import BOCUnavailableError, SiteBRVMError, fetch_boc, parse_actions
+from .boc import BOCUnavailableError, SiteBRVMError, fetch_boc, lire_operations, parse_actions
+from .dividendes import noter_operations
 from .storage import MongoStore, ObjectStore
 
 
@@ -44,6 +46,8 @@ def boc_backfill(start: date, end: date, verbose: bool = True) -> dict[str, int]
             quotes = parse_actions(pdf, day)
             key = objects.save_boc(day, pdf)
             mongo.save_quotes(quotes, source=objects.source(key))
+            seance = datetime(day.year, day.month, day.day)
+            noter_operations(mongo.collection.database, lire_operations(pdf), seance)
             sessions += 1
             quotes_total += len(quotes)
             if verbose:

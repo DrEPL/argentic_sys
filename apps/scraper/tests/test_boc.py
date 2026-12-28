@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -78,6 +78,57 @@ def test_action_sans_cours_reconnue(ligne: str, attendu: str) -> None:
     cells = ligne.split("|")
     assert _parse_mention(cells) == (cells[0], attendu)
     assert _parse_row(cells, SEANCE) is None
+
+
+def test_dernier_dividende_paye(quotes: list) -> None:
+    lus = {q.ticker: (q.dernier_dividende_net, q.dernier_dividende_date) for q in quotes}
+    assert all(net and jour for net, jour in lus.values())
+    assert lus["NTLC"] == (721.6, datetime(2025, 8, 18))
+    assert lus["ETIT"] == (0.92, datetime(2026, 6, 30))  # imprimé « ,92 »
+    assert lus["SICC"] == (1919, datetime(2000, 9, 25))
+    # Titre jamais payeur : la colonne est vide.
+    assert boc._dernier_dividende(["4,51 %", "19,16"], SEANCE) is None
+
+
+def test_operations_en_cours() -> None:
+    operations = boc.lire_operations(FIXTURE.read_bytes())
+    assert [emetteur for emetteur, _ in operations] == [
+        "SOLIBRA",
+        "CIE CI",
+        "BIIC",
+        "TOTALENERGIES MARKETING SN",
+        "SIB",
+    ]
+    assert operations[0][1] == (
+        "Paiement de dividendes de 2 127 F CFA par action (IRVM applicable de 12 % pour les "
+        "personnes physiques et 10 % pour les personnes morales), le 30/07/2026"
+    )
+
+
+def test_operations_a_cheval_sur_deux_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Comme le 01/07/2026 : la suite du tableau est en haut de la page suivante, sans en-tête.
+    class Page:
+        def __init__(self, texte: str, *tableaux: list) -> None:
+            self.extract_text = lambda: texte
+            self.extract_tables = lambda: list(tableaux)
+
+    class Pdf:
+        pages = [
+            Page("OBLIGATIONS", [["EOM.O10", "ETAT DU MALI"]]),
+            Page(
+                "OPERATIONS EN COURS", [["A", "B"]], [["Emetteur", "Opération"], ["SIB", "un\n1"]]
+            ),
+            Page("", [["BIIC", "deux"]], [["Entité", "N°", "Nature", "Objet"]], [["X", "Y"]]),
+        ]
+
+        def __enter__(self) -> Pdf:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+    monkeypatch.setattr(boc.pdfplumber, "open", lambda flux: Pdf())
+    assert boc.lire_operations(b"") == [("SIB", "un 1"), ("BIIC", "deux")]
 
 
 def test_mention_ignoree_hors_actions(quotes: list) -> None:

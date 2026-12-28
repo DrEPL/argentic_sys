@@ -3,8 +3,9 @@
 La BRVM publie souvent le BOC avec un ou plusieurs jours de retard, parfois dans le désordre. La
 collecte cherche donc, à chaque passage, tous les bulletins récents encore manquants, et pas
 seulement celui du jour. Pour chacun : validation, cotations (``market_data``), obligations
-(``bonds``), puis séries ``ohlcv_daily`` et ``indices_daily``. Chaque ligne écartée ou suspecte est
-journalisée avec son motif dans ``data_quality``.
+(``bonds``), séries ``ohlcv_daily`` et ``indices_daily``, puis dividendes annoncés
+(``dividends``). Chaque ligne écartée ou suspecte est journalisée avec son motif dans
+``data_quality``.
 
 Toutes les écritures sont des upserts : une collecte peut être relancée sans risque.
 """
@@ -32,11 +33,13 @@ from .boc import (
     SiteBRVMError,
     fetch_boc,
     lire_actions,
+    lire_operations,
     oublier_boc,
     parse_entete,
 )
 from .bonds import BONDS_COLLECTION, parse_bonds
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
+from .dividendes import noter_operations
 from .indices import INDICES_COLLECTION
 from .models import DailyBar, StockQuote
 from .statuts import actualiser
@@ -252,6 +255,7 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
 
     barres = _prolonger_series(db, quotes, day, source, journal)
     _journaliser(db, {q.ticker for q in brutes}, day, journal)
+    a_verifier = noter_operations(db, lire_operations(pdf), _dt(day))
 
     _, indices = parse_entete(pdf)
     indices[INDICE_REPERE] = composite
@@ -270,6 +274,7 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
         "barres": barres,
         "obligations": len(bonds),
         "anomalies": {t: [e["motif"] for e in lignes] for t, lignes in journal.items()},
+        "dividendes_a_verifier": a_verifier,
     }
 
 

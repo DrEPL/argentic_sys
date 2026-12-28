@@ -2,6 +2,7 @@
 
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
 indicateurs, fiabilité et Safety Score. Le Prédicteur et le Sentiment s'ajouteront à ``ETAPES``.
+Les avis officiels et les dividendes sont mis à jour en dernier, une fois les scores publiés.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -27,7 +28,9 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 
+from brvm_scraper.avis import mettre_a_jour
 from brvm_scraper.collecte import collecter
+from brvm_scraper.storage import ObjectStore
 from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.database import Database
@@ -46,6 +49,7 @@ CLE_VERROU = "brvm:batch_du_soir:verrou"
 DUREE_VERROU = 2 * 3600  # secondes ; ne sert que si le worker meurt sans libérer le verrou
 DELAI_COLLECTE = 25 * 60  # rattrapage compris, avec 10 s d'attente entre deux requêtes BRVM
 DELAI_CALCUL = 6 * 60
+DELAI_AVIS = 25 * 60  # une quarantaine de PDF, avec 10 s d'attente entre deux requêtes BRVM
 RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou jour férié)
 CLE_PANNE = "panne_brvm:"
 MESSAGE_FRAGILE = f"données devenues peu fiables (score sous {fiabilite.SEUIL_FRAGILE})"
@@ -102,6 +106,13 @@ def etape_safety_score(seance: str) -> int:
     """Safety Score dans ``risk_scores``. Dernière étape : c'est elle que lit l'API."""
     with _base() as db:
         return len(safety.noter_et_stocker(db, datetime.fromisoformat(seance)))
+
+
+@broker.task(task_name="batch.avis")
+def etape_avis() -> dict[str, Any]:
+    """Avis officiels, dividendes et quelques PDF à archiver. Aucun score n'en dépend encore."""
+    with _base() as db:
+        return mettre_a_jour(db, ObjectStore())
 
 
 # Étapes de calcul, dans l'ordre, après la collecte.
@@ -186,6 +197,11 @@ async def _enchainer(
         for s in collecte["seances"]:
             rompus = [t for t, motifs in s["anomalies"].items() if "rupture_de_serie" in motifs]
             await _signaler_titres(boite, s["seance"], rompus, MESSAGE_RUPTURE)
+            for annonce in s["dividendes_a_verifier"]:
+                message = f"dividende à vérifier dans le bulletin : {annonce}"
+                await asyncio.to_thread(
+                    alertes.deposer, boite, s["seance"], message, f"dividende:{annonce}"
+                )
         for c in collecte["statuts"]:
             await _signaler_titres(boite, c["depuis"], [c["ticker"]], MESSAGES_STATUT[c["statut"]])
 
@@ -220,6 +236,17 @@ async def _enchainer(
     return bilan
 
 
+async def _suivre_avis(boite: Collection, cible: str, lancer: Lanceur) -> dict[str, Any] | None:
+    """Met à jour avis et dividendes. Un échec alerte une fois par jour, sans bloquer les scores."""
+    try:
+        return await lancer(etape_avis, DELAI_AVIS)
+    except Exception as exc:
+        logger.exception("Avis et dividendes non mis à jour")
+        message = f"avis et dividendes non mis à jour : {exc or type(exc).__name__}"
+        await asyncio.to_thread(alertes.deposer, boite, cible, message, f"avis:{cible}")
+        return None
+
+
 async def executer(
     cible: date, forcer: bool = False, lancer: Lanceur = lancer_par_broker
 ) -> dict[str, Any]:
@@ -228,8 +255,8 @@ async def executer(
     Returns
     -------
     dict
-        Cible, statut (publie, rien_de_neuf, panne_source, echec, verrouille), séances publiées
-        et bilan de la collecte.
+        Cible, statut (publie, rien_de_neuf, panne_source, echec, verrouille), séances publiées,
+        bilans de la collecte et des avis (None si leur mise à jour a échoué).
     """
     jeton = uuid.uuid4().hex
     async with Redis.from_url(REDIS_URL, decode_responses=True) as redis:
@@ -241,6 +268,7 @@ async def executer(
                 bilan = await _enchainer(
                     db["batch_runs"], boite, redis, cible.isoformat(), forcer, lancer
                 )
+                bilan["avis"] = await _suivre_avis(boite, cible.isoformat(), lancer)
                 await asyncio.to_thread(alertes.envoyer_en_attente, boite)
                 return bilan
         finally:

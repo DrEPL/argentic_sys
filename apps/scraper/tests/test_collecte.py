@@ -127,11 +127,21 @@ def test_bulletin_refuse(db: Database) -> None:
 @needs_mongo
 def test_collecte_idempotente(db: Database) -> None:
     pdf = FIXTURE.read_bytes()
+    db["corporate_events"].insert_one({"ticker": "SIBC", "emetteur": "SIB"})
     premier = collecter_seance(db, FauxObjets(), SEANCE, pdf)  # ty: ignore[invalid-argument-type]
-    collections = ("market_data", "ohlcv_daily", "indices_daily", "bonds", "data_quality")
+    collections = (
+        "market_data",
+        "ohlcv_daily",
+        "indices_daily",
+        "bonds",
+        "data_quality",
+        "dividends",
+    )
     tailles = {c: db[c].count_documents({}) for c in collections}
     assert premier["cotations"] == tailles["ohlcv_daily"] == 47
     assert tailles["indices_daily"] == 2 and tailles["bonds"] > 100
+    # Seul l'émetteur connu des avis a sa fiche ; les quatre autres annonces sont à vérifier.
+    assert tailles["dividends"] == 1 and len(premier["dividendes_a_verifier"]) == 4
 
     assert collecter_seance(db, FauxObjets(), SEANCE, pdf) == premier  # ty: ignore[invalid-argument-type]
     assert {c: db[c].count_documents({}) for c in collections} == tailles

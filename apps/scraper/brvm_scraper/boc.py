@@ -12,6 +12,7 @@ import io
 import re
 import time
 from datetime import date as Date
+from datetime import datetime
 from pathlib import Path
 
 import pdfplumber
@@ -65,6 +66,8 @@ _FIELD_NAMES = (
     "cours_reference",
     "variation_annee_pct",
 )
+# Colonne « Dernier dividende payé » : net et date (« 721,6 18-août-25 », « ,92 30-juin-26 »).
+_DERNIER_DIVIDENDE_RE = re.compile(r"(\d[\d ]*(?:,\d+)?|,\d+) (\d{1,2})-([a-zéû]+)\.?-(\d{2})\b")
 
 
 class BOCUnavailableError(RuntimeError):
@@ -84,7 +87,7 @@ def _to_float(raw: str) -> float | None:
         return None
 
 
-def _telecharger(session: requests.Session, url: str) -> bytes | None:
+def telecharger_pdf(session: requests.Session, url: str) -> bytes | None:
     """Télécharge un PDF. Retourne None s'il n'existe pas (404) ; deux essais en cas de panne.
 
     Raises
@@ -135,7 +138,7 @@ def fetch_boc(
 
     sess = session or requests.Session()
     for suffix in BOC_SUFFIXES:
-        pdf = _telecharger(sess, BOC_URL_TEMPLATE.format(date=stamp, suffix=suffix))
+        pdf = telecharger_pdf(sess, BOC_URL_TEMPLATE.format(date=stamp, suffix=suffix))
         if pdf is not None:
             cache_dir.mkdir(parents=True, exist_ok=True)
             cached.write_bytes(pdf)
@@ -164,6 +167,18 @@ def _group_cells(words: list[dict]) -> list[str]:
     return cells
 
 
+def _dernier_dividende(cells: list[str], day: Date) -> tuple[float, datetime] | None:
+    """Montant net et date du dernier dividende payé, lus après les cours d'une ligne d'action."""
+    if (trouve := _DERNIER_DIVIDENDE_RE.search(" ".join(cells))) is None:
+        return None
+    montant = _to_float(trouve[1])
+    mois = next((i for i, m in enumerate(_MOIS, 1) if m.startswith(trouve[3])), None)
+    if montant is None or mois is None:
+        return None
+    annee = day.year // 100 * 100 + int(trouve[4])
+    return montant, datetime(annee if annee <= day.year else annee - 100, mois, int(trouve[2]))
+
+
 def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
     """Transforme une ligne de cellules en cotation, ou None si ce n'en est pas une."""
     if len(cells) < 10 or not _TICKER_RE.match(cells[0]):
@@ -173,6 +188,7 @@ def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
     if len(nums) < 8 or any(n is None for n in nums):
         return None
     f = [n for n in nums if n is not None]
+    dividende = _dernier_dividende(values[8:], day)
     try:
         return StockQuote(
             date=day,
@@ -186,6 +202,8 @@ def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
             valeur_transigee=f[5],
             cours_reference=f[6],
             variation_annee_pct=f[7],
+            dernier_dividende_net=dividende[0] if dividende else None,
+            dernier_dividende_date=dividende[1] if dividende else None,
         )
     except ValidationError:
         return None
@@ -232,6 +250,30 @@ def lire_actions(pdf_bytes: bytes, day: Date) -> tuple[list[StockQuote], dict[st
 def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
     """Cotations actions d'un BOC, une par titre."""
     return lire_actions(pdf_bytes, day)[0]
+
+
+def lire_operations(pdf_bytes: bytes) -> list[tuple[str, str]]:
+    """Lignes du tableau « Opérations en cours » : (émetteur, texte de l'opération).
+
+    Le tableau, dont les cellules sont tracées, peut se poursuivre en haut de la page suivante. Il
+    s'arrête au tableau des avis.
+    """
+    operations: list[tuple[str, str]] = []
+    commence = False
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        for page in pdf.pages:
+            if not commence and "OPERATIONS EN COURS" not in (page.extract_text() or ""):
+                continue
+            for tableau in page.extract_tables():
+                if tableau[0][0] == "Entité":
+                    return operations
+                commence = commence or tableau[0] == ["Emetteur", "Opération"]
+                if not commence:
+                    continue
+                for ligne in tableau:
+                    if len(ligne) == 2 and ligne[0] and ligne[1] and ligne[0] != "Emetteur":
+                        operations.append((" ".join(ligne[0].split()), " ".join(ligne[1].split())))
+    return operations
 
 
 def ingest_actions(day: Date, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[StockQuote]:

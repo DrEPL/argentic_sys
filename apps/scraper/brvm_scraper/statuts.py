@@ -47,6 +47,12 @@ class Avis(NamedTuple):
     document: str | None
 
 
+def reference_avis(document: str | None, annee: int) -> str | None:
+    """Numéro officiel d'un avis (« 270-2026 »), lu dans le nom de son PDF."""
+    numero = _NUMERO_RE.search(document or "")
+    return f"{int(numero.group(1))}-{annee}" if numero else None
+
+
 def lire_avis(blob: bytes) -> list[Avis]:
     """Avis d'admission, de suspension et de reprise du dépôt public, du plus ancien au plus récent.
 
@@ -63,8 +69,7 @@ def lire_avis(blob: bytes) -> list[Avis]:
             jour = datetime.strptime(date_fichier.group(1), "%Y%m%d")
         else:
             jour = datetime.fromisoformat(e["published_at"])
-        numero = _NUMERO_RE.search(document or "")
-        reference = f"{int(numero.group(1))}-{jour.year}" if numero else None
+        reference = reference_avis(document, jour.year)
         avis.append(Avis(jour, e["ticker"], e["category"], reference, document))
     return sorted(avis, key=lambda a: (a.date, a.ticker))
 

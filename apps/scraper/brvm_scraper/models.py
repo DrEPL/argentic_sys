@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date as Date
+from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -25,6 +26,8 @@ class StockQuote(BaseModel):
     valeur_transigee: float = Field(ge=0)
     cours_reference: float = Field(gt=0)
     variation_annee_pct: float
+    dernier_dividende_net: float | None = None
+    dernier_dividende_date: datetime | None = None
 
     @field_validator("ticker")
     @classmethod
