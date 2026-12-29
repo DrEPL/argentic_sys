@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from brvm_scraper.backfill import ajuster_fractionnements, parse_ohlcv
+from brvm_scraper.backfill import parse_ohlcv
 
 HEADER = "\ufeffDate;Clôture;Plus bas;Plus haut;Ouverture;Volume Titres;Volume FCFA;Variation %\n"
 
@@ -48,17 +48,3 @@ def test_parse_ohlcv_ignore_lignes_invalides() -> None:
     )
     assert [b.date for b in bars] == [date(2026, 7, 23)]
     assert bars[0].volume == 0
-
-
-def test_ajuste_fractionnement_sonatel_une_seule_fois() -> None:
-    bars = parse_ohlcv(
-        _csv(
-            "23/10/2026;43 800;42 500;43 800;42 500;17 096;737 692 400;4.29%",
-            "26/10/2026;4 700;4 710;4 710;4 700;323 351;1 521 366 455;7.18%",
-        ),
-        "SNTS",
-    )
-    ajustees = ajuster_fractionnements(bars)
-    assert [b.close for b in ajustees] == [4380, 4700]
-    assert [b.volume for b in ajustees] == [170960, 323351]
-    assert ajuster_fractionnements(ajustees) == ajustees

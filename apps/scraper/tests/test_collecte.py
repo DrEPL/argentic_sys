@@ -183,6 +183,50 @@ def test_rupture_de_serie_non_prolongee(db: Database) -> None:
 
 
 @needs_mongo
+@pytest.mark.parametrize(
+    ("veille", "dividende", "motif"),
+    [
+        (120.0, None, "saut_inexplique"),
+        (120.0, 20.0, "ecart_cours_precedent"),
+        (180.0, 80.0, "ecart_cours_precedent"),  # un gros dividende n'est pas un fractionnement
+    ],
+)
+def test_saut_de_cours_sans_avis_signale(
+    db: Database, veille: float, dividende: float | None, motif: str
+) -> None:
+    db["ohlcv_daily"].insert_one({"ticker": "TSTA", "date": datetime(2026, 7, 15), "close": veille})
+    quote = _quote().model_copy(update={"dernier_dividende_net": dividende})
+    journal: dict = {}
+    assert _prolonger_series(db, [quote], SEANCE, {}, journal) == 1
+    assert [a["motif"] for a in journal["TSTA"]] == [motif]
+
+
+@needs_mongo
+def test_fractionnement_annonce_ajuste_la_serie(db: Database) -> None:
+    db["corporate_events"].insert_one(
+        {
+            "ticker": "TSTA",
+            "famille": "capital",
+            "categorie": "stock_split",
+            "titre": "TEST : dix (10) actions nouvelles pour une (1) action ancienne",
+            "numero": "1-2026",
+            "date_effet": datetime(2026, 7, 16),
+        }
+    )
+    cours = dict.fromkeys(("open", "high", "low", "close"), 1000.0)
+    db["ohlcv_daily"].insert_one(
+        {"ticker": "TSTA", "date": datetime(2026, 7, 15), "volume": 3.0, **cours}
+    )
+    db["indicators"].insert_one({"ticker": "TSTA", "date": datetime(2026, 7, 15)})
+    for _ in range(2):  # une séance refaite n'ajuste pas la série deux fois
+        journal: dict = {}
+        assert _prolonger_series(db, [_quote()], SEANCE, {}, journal) == 1
+        barres = list(db["ohlcv_daily"].find({"ticker": "TSTA"}, sort=[("date", 1)]))
+        assert [(b["close"], b["volume"]) for b in barres] == [(100, 30), (102, 10)]
+    assert db["indicators"].count_documents({}) == 0
+
+
+@needs_mongo
 def test_boc_garde_le_haut_bas_connu(db: Database) -> None:
     db["ohlcv_daily"].insert_one(
         {

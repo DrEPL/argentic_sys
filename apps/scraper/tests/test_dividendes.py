@@ -190,3 +190,22 @@ def test_net_confirme_par_le_dernier_dividende_paye(db: Database) -> None:
     assert _fiche(db, "SIBC")["confirme"] is True
     assert (_fiche(db, "FTSC")["confirme"], _fiche(db, "FTSC")["net_boc"]) == (False, 1726.56)
     assert _fiche(db, "ETIT")["confirme"] is None
+
+
+@needs_mongo
+def test_montant_ramene_au_titre_d_aujourd_hui(db: Database) -> None:
+    db["corporate_events"].insert_one(
+        {
+            "ticker": "SIBC",
+            "emetteur": "SIB",
+            "famille": "capital",
+            "categorie": "stock_split",
+            "titre": "SIB : deux (2) actions nouvelles pour une (1) ancienne",
+            "numero": "1-2026",
+            "date_effet": datetime(2026, 1, 5),
+        }
+    )
+    anciennes = {"date_detachement": "2025-07-30", "date_paiement": "2025-07-31"}
+    ranger_dividendes(db, _blob(_source(), _source(exercice=2024, **anciennes)))
+    assert _fiche(db, "SIBC", 2024)["facteur_ajustement"] == 0.5
+    assert _fiche(db, "SIBC")["facteur_ajustement"] == 1

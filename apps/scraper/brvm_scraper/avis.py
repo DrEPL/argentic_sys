@@ -27,6 +27,7 @@ from pymongo.database import Database
 from .boc import SiteBRVMError, telecharger_pdf
 from .config import MONGO_DB, MONGO_URI
 from .dividendes import ranger_dividendes
+from .operations import ranger_operations
 from .registre import RegistreError, telecharger_registre, verifier_registre
 from .statuts import ADMISSION, REPRISE, SUSPENSION, charger_historique, reference_avis
 from .storage import ObjectStore
@@ -220,6 +221,7 @@ def mettre_a_jour(db: Database, objets: ObjectStore, pdf: int = 0) -> dict[str, 
     nouveaux = ranger_avis(db, avis)
     if {a["categorie"] for a in nouveaux} & {ADMISSION, SUSPENSION, REPRISE}:
         charger_historique(db, evenements)
+    ranger_operations(db)
     return {
         "avis": len(avis),
         "nouveaux": len(nouveaux),

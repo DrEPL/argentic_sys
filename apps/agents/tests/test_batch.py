@@ -180,11 +180,19 @@ def test_panne_finie_avant_l_envoi_non_signalee(banc: Banc) -> None:
 
 
 def test_titres_a_probleme_signales_une_fois_par_mois(banc: Banc) -> None:
-    banc.anomalies = {"TSTA": ["rupture_de_serie"], "TSTB": ["ecart_cours_precedent"]}
+    banc.anomalies = {
+        "TSTA": ["rupture_de_serie"],
+        "TSTB": ["ecart_cours_precedent"],
+        "TSTD": ["saut_inexplique"],
+    }
     banc.devenus_fragiles = ["TSTC"]
     banc.jouer(["2026-07-16", "2026-07-17"])
     messages = [d["message"] for d in banc.boite.docs.values()]
-    assert messages == [f"TSTA : {batch.MESSAGE_RUPTURE}", f"TSTC : {batch.MESSAGE_FRAGILE}"]
+    assert messages == [
+        f"TSTA : {batch.MESSAGES_SERIE['rupture_de_serie']}",
+        f"TSTD : {batch.MESSAGES_SERIE['saut_inexplique']}",
+        f"TSTC : {batch.MESSAGE_FRAGILE}",
+    ]
 
 
 def test_changement_de_statut_signale(banc: Banc) -> None:

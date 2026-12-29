@@ -6,9 +6,9 @@ des Valeurs Mobilières** (BRVM, 8 pays UEMOA, 48 sociétés cotées).
 ## État
 
 Le scraper, le Safety Score (v0), l'API de lecture, une première version du batch du soir, ses
-alertes par email, le statut de cotation, les avis officiels, les dividendes, les fondamentaux et
-l'intégration continue existent. Le Prédicteur, le Sentiment, le Conseiller, le dashboard et les notifications
-restent à construire. Les deux spikes sont terminés : seuls leurs rapports sont conservés.
+alertes par email, le statut de cotation, les avis officiels, les dividendes, les fondamentaux,
+l'ajustement des fractionnements et l'intégration continue existent. Le Prédicteur, le Sentiment, le
+Conseiller, le dashboard et les notifications restent à construire. Les deux spikes sont terminés : seuls leurs rapports sont conservés.
 
 - **Cahier des charges** : [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md), v1.2 (agents en deux couches, taskiq, LangGraph, OpenFGA)
 - **Décisions structurantes** : [`DECISIONS.md`](DECISIONS.md)

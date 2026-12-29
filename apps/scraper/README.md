@@ -12,7 +12,8 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Contrôle de cohérence (variation publiée vs recalculée) — F01-04.
 - ✅ Cache disque + respect du `Crawl-delay: 10` de robots.txt.
 - ✅ Rangement dans **MongoDB** (collection `market_data`, upsert idempotent) et **MinIO** (PDF bruts).
-- ✅ Backfill historique OHLCV 2006→présent (dépôt public `harzat/brvm-data-public`) dans `ohlcv_daily` : 48 titres, inversion bas/ouverture corrigée, fractionnement SONATEL ajusté.
+- ✅ Backfill historique OHLCV 2006→présent (dépôt public `harzat/brvm-data-public`) dans `ohlcv_daily` : 48 titres, inversion bas/ouverture corrigée.
+- ✅ **Opérations sur titre** : cours et volumes ajustés des fractionnements, attributions gratuites, droits de souscription et dividendes exceptionnels, d'après les avis officiels (F01-07).
 - ✅ Référentiel `instruments` (ticker → nom) enrichi du capital, du secteur et du **flottant** daté via les fiches sociétés BRVM (45 fiches, souvent anciennes).
 - ✅ **Fondamentaux** dans `fundamentals` : comptes de 5 exercices, bénéfice par action, PER, plus le nombre de titres et le flottant de toute la cote dans `instruments`, contrôlés avec le BOC (F01-10).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
@@ -44,7 +45,8 @@ python -m brvm_scraper --date 2026-07-16 --store
 python -m brvm_scraper --date 2026-07-16 --link
 
 # Backfill de l'historique OHLCV (2006->présent) dans ohlcv_daily.
-# Sur la période couverte, remplace les barres issues de l'ancien dépôt.
+# Sur la période couverte, remplace les barres issues de l'ancien dépôt, mais garde celles du BOC.
+# À lancer après brvm_scraper.avis : les ajustements viennent des avis officiels.
 python -m brvm_scraper.backfill                 # toute la cote (48 titres)
 python -m brvm_scraper.backfill --limit 3       # test rapide (3 titres)
 
@@ -118,6 +120,7 @@ brvm_scraper/
   statuts.py      statut de cotation (F01-11) -> liste statuts d'instruments
   avis.py         avis officiels (F01-03) -> corporate_events ; PDF -> MinIO à la demande
   registre.py     lecture des registres JSON du dépôt public
+  operations.py   fractionnements, attributions et droits (F01-07) : lecture et ajustement
   dividendes.py   dividendes du dépôt public et du BOC -> dividends
   bonds.py        ingestion des obligations (BOC) -> collection bonds
   __main__.py     CLI d'ingestion (--store / --link)
@@ -125,7 +128,7 @@ tests/            pytest + fixture BOC (boc_20260716.pdf)
 
 Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlcv_daily`
 (série OHLCV historique), `instruments` (référentiel ticker -> nom, nombre de titres, flottant,
-statuts), `corporate_events` (avis officiels), `dividends` et `fundamentals` (une fiche par titre et
+statuts, opérations sur titre), `corporate_events` (avis officiels), `dividends` et `fundamentals` (une fiche par titre et
 par exercice).
 Voir DECISIONS.md.
 ```

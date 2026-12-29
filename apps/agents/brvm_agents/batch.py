@@ -53,7 +53,10 @@ DELAI_CALCUL = 6 * 60
 RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou jour férié)
 CLE_PANNE = "panne_brvm:"
 MESSAGE_FRAGILE = f"données devenues peu fiables (score sous {fiabilite.SEUIL_FRAGILE})"
-MESSAGE_RUPTURE = "fractionnement probable, série de cours non prolongée"
+MESSAGES_SERIE = {
+    "rupture_de_serie": "fractionnement probable, série de cours non prolongée",
+    "saut_inexplique": "saut de cours sans avis connu, opération sur titre à vérifier",
+}
 MESSAGES_STATUT = {
     "suspendu": "cotation suspendue",
     "cote": "reprise de la cotation, ou nouvelle admission",
@@ -207,8 +210,9 @@ async def _enchainer(
         for jour, motif in collecte["refusees"].items():
             await _signaler_echec(runs, boite, jour, motif)
         for s in collecte["seances"]:
-            rompus = [t for t, motifs in s["anomalies"].items() if "rupture_de_serie" in motifs]
-            await _signaler_titres(boite, s["seance"], rompus, MESSAGE_RUPTURE)
+            for motif, message in MESSAGES_SERIE.items():
+                touches = [t for t, motifs in s["anomalies"].items() if motif in motifs]
+                await _signaler_titres(boite, s["seance"], touches, message)
             for annonce in s["dividendes_a_verifier"]:
                 message = f"dividende à vérifier dans le bulletin : {annonce}"
                 await asyncio.to_thread(

@@ -26,6 +26,7 @@ from .models import (
     MarketSummary,
     MoverItem,
     OhlcvBar,
+    OperationTitre,
     ScorePoint,
     StatutPeriode,
     StockDetail,
@@ -172,6 +173,9 @@ def stock_detail(
         safety_score=score.get("safety_score"),
         metrics=metrics,
         statuts=statuts,
+        operations=[
+            OperationTitre(**{**o, "date": o["date"].date()}) for o in inst.get("operations", [])
+        ],
         **_statut_actuel(statuts),
         history=[_to_bar(d) for d in reversed(docs)],
     )

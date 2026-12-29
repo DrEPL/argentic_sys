@@ -23,7 +23,6 @@ from pymongo.database import Database
 
 from .backfill import (
     OHLCV_COLLECTION,
-    ajuster_fractionnements,
     discover_tickers,
     fetch_github,
     parse_ohlcv,
@@ -44,6 +43,7 @@ from .dividendes import noter_operations
 from .fondamentaux import ecart_capitalisation
 from .indices import INDICES_COLLECTION
 from .models import DailyBar, StockQuote
+from .operations import LIMITE_SEANCE, ajuster, ajuster_au_boc, charger_operations
 from .statuts import actualiser
 from .storage import MongoStore, ObjectStore
 from .validation import check_coherence
@@ -171,26 +171,41 @@ def _verifier_bulletin(db: Database, pdf: bytes, quotes: list[StockQuote], day: 
 def _prolonger_series(
     db: Database, quotes: list[StockQuote], day: Date, source: dict, journal: Journal
 ) -> int:
-    """Ajoute la séance à ``ohlcv_daily``. Le BOC fait foi ; un haut/bas déjà connu est gardé."""
+    """Ajoute la séance à ``ohlcv_daily``. Le BOC fait foi ; un haut/bas déjà connu est gardé.
+
+    Si un avis annonce une opération sur le titre, les barres antérieures sont d'abord ajustées.
+    """
     barres = db[OHLCV_COLLECTION]
+    operations = charger_operations(db)
     ops: list[UpdateOne] = []
     for quote in quotes:
         precedente = barres.find_one(
             {"ticker": quote.ticker, "date": {"$lt": _dt(day)}}, sort=[("date", DESCENDING)]
         )
         if precedente:
+            if ajustement := ajuster_au_boc(
+                db, quote, precedente["close"], operations.get(quote.ticker, [])
+            ):
+                precedente["close"] = quote.cours_precedent  # écart expliqué en entier
+                detail = f"{ajustement.nature}, cours antérieurs x {ajustement.facteur:g}"
+                journal.setdefault(quote.ticker, []).append(
+                    {"motif": "ajustement", "detail": detail}
+                )
             ecart = abs(precedente["close"] / quote.cours_precedent - 1)
             detail = f"série {precedente['close']:g}, BOC {quote.cours_precedent:g}"
-            if ecart > SAUT_MAX:
+            # Le BOC retranche du cours précédent le dividende net détaché dans la journée.
+            detache = precedente["close"] - (quote.dernier_dividende_net or 0)
+            dividende = abs(detache / quote.cours_precedent - 1) <= ECART_PRECEDENT_MAX
+            if ecart > SAUT_MAX and not dividende:
                 # Fractionnement non répercuté : prolonger la série fausserait tous les calculs.
                 journal.setdefault(quote.ticker, []).append(
                     {"motif": "rupture_de_serie", "detail": detail}
                 )
                 continue
             if ecart > ECART_PRECEDENT_MAX:
-                journal.setdefault(quote.ticker, []).append(
-                    {"motif": "ecart_cours_precedent", "detail": detail}
-                )
+                saut = ecart > LIMITE_SEANCE and not dividende
+                motif = "saut_inexplique" if saut else "ecart_cours_precedent"
+                journal.setdefault(quote.ticker, []).append({"motif": motif, "detail": detail})
         existante = barres.find_one({"ticker": quote.ticker, "date": _dt(day)}) or {}
         fiable = bool(existante) and existante.get("haut_bas_fiable", True)
         cours = [quote.ouverture, quote.cloture]
@@ -312,11 +327,13 @@ def completer_haut_bas(db: Database, cible: Date) -> int:
         return 0
 
     completees = 0
+    operations = charger_operations(db)
     for ticker, docs in attendues.items():
         blob = fetch_github(registre[ticker], session) if ticker in registre else None
         if blob is None:
             continue
-        connues = {_dt(b.date): b for b in ajuster_fractionnements(parse_ohlcv(blob, ticker))}
+        bars = ajuster(parse_ohlcv(blob, ticker), operations.get(ticker, []))
+        connues = {_dt(b.date): b for b in bars}
         for doc in docs:
             b = connues.get(doc["date"])
             if b is None or abs(b.close / doc["close"] - 1) > ECART_PRECEDENT_MAX:

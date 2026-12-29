@@ -80,6 +80,15 @@ def test_action_sans_cours_reconnue(ligne: str, attendu: tuple[str, float]) -> N
     assert _parse_row(cells, SEANCE) is None
 
 
+def test_mention_de_valeur_theorique() -> None:
+    # SONATEL, bulletin du 23/10/2026, veille du fractionnement.
+    ligne = "SNTS|SONATEL SN|42 000|42 500|43 850|4,40 %|35 656|1 550 361|(Val-T)|4 385|67,88 %"
+    cells: list[str] = list(ligne.split("|"))
+    quote = _parse_row(cells, SEANCE)
+    assert quote is not None
+    assert (quote.cloture, quote.cours_reference, quote.variation_annee_pct) == (43850, 4385, 67.88)
+
+
 # En perte, la ligne s'arrête au cours de référence.
 @pytest.mark.parametrize(("fin", "per"), [("|14,67", 14.67), ("", None)])
 def test_titre_cote_depuis_moins_d_un_an(fin: str, per: float | None) -> None:

@@ -25,9 +25,9 @@ sont déjà publiés.
 le batch refuse de tourner. Le backfill remplace les séries de l'ancien dépôt (voir DECISIONS.md) :
 
 ```bash
+python -m brvm_scraper.avis
 python -m brvm_scraper.backfill
 python -m brvm_scraper.indices
-python -m brvm_scraper.avis
 python -m brvm_scraper.fondamentaux
 ```
 
@@ -50,9 +50,9 @@ python -m brvm_agents.indicateurs
 
 Le batch écrit à l'équipe quand le site de la BRVM est en panne, quand un bulletin est refusé ou
 introuvable depuis 5 jours, quand une étape échoue, quand un titre est suspendu, repris, radié ou
-admis, quand ses données deviennent peu fiables ou que sa série est rompue, quand un dividende
-annoncé dans le bulletin n'a pas pu être rangé, et quand la capitalisation du bulletin ne correspond
-plus aux nombres de titres en base. Un seul email par passage regroupe les alertes. Elles sont
+admis, quand ses données deviennent peu fiables, que sa série est rompue ou que son cours saute sans
+avis connu, quand un dividende annoncé dans le bulletin n'a pas pu être rangé, et quand la
+capitalisation du bulletin ne correspond plus aux nombres de titres en base. Un seul email par passage regroupe les alertes. Elles sont
 gardées dans `alertes_internes` : un email qui ne part pas est renvoyé au passage suivant.
 
 Renseigner `SMTP_USER` et `SMTP_PASSWORD` dans `.env` (voir `.env.example`), puis :

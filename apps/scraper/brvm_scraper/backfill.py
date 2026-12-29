@@ -7,7 +7,8 @@ référence de lignage.
 
 Défauts de la source corrigés à l'ingestion (voir DECISIONS.md) :
 - « Plus bas » et « Ouverture » inversés sur les lignes d'actions à variation en point décimal ;
-- fractionnements récents non répercutés sur les cours antérieurs (``FRACTIONNEMENTS``).
+- opérations sur titre que la source n'a pas répercutées sur les cours ou les volumes antérieurs,
+  d'après les avis de la BRVM (``operations.py``). Les avis doivent donc être chargés avant.
 
 Usage : ``python -m brvm_scraper.backfill [--tickers SNTS ...] [--limit N] [--no-raw]``
 """
@@ -17,25 +18,29 @@ from __future__ import annotations
 import argparse
 import csv
 import io
-from datetime import date, datetime
+from datetime import datetime
 
 import requests
 from pydantic import ValidationError
+from pymongo import DESCENDING
+from pymongo.database import Database
 
 from .config import HTTP_HEADERS, HTTP_TIMEOUT_SECONDS
 from .models import DailyBar
-from .storage import MongoStore, ObjectStore
+from .operations import (
+    LIMITE_SEANCE,
+    Operation,
+    ajuster,
+    appliquer,
+    charger_operations,
+    explique,
+)
+from .storage import DU_BOC, MongoStore, ObjectStore
 
 GITHUB_RAW = "https://raw.githubusercontent.com/harzat/brvm-data-public/main"
 # Préfixe MinIO distinct de l'ancien dépôt (``github/``), dont les archives sont conservées.
 RAW_PREFIX = "github/harzat"
 OHLCV_COLLECTION = "ohlcv_daily"
-
-# Fractionnements absents des cours de la source : ticker -> [(date d'effet, ratio)].
-# SONATEL 10 pour 1 : avis BRVM, effet au 26/10/2026.
-FRACTIONNEMENTS: dict[str, list[tuple[date, int]]] = {
-    "SNTS": [(date(2026, 10, 26), 10)],
-}
 
 
 def fetch_github(path: str, session: requests.Session | None = None) -> bytes | None:
@@ -103,31 +108,23 @@ def parse_ohlcv(
     return bars
 
 
-def ajuster_fractionnements(bars: list[DailyBar]) -> list[DailyBar]:
-    """Ramène les cours antérieurs à un fractionnement à l'échelle actuelle du titre.
+def _raccorder(db: Database, bars: list[DailyBar], operations: list[Operation]) -> None:
+    """Ajuste les barres antérieures à la source si une opération les sépare de sa première séance.
 
-    L'ajustement n'est appliqué que si la rupture de cours est visible à la date d'effet :
-    si la source corrige un jour son historique, il ne sera pas ajusté deux fois.
+    Elles viennent de l'ancien dépôt et ne sont pas remplacées par le backfill.
     """
-    bars = sorted(bars, key=lambda b: b.date)
-    for effet, ratio in FRACTIONNEMENTS.get(bars[0].ticker, []) if bars else []:
-        avant = [b for b in bars if b.date < effet]
-        apres = [b for b in bars if b.date >= effet]
-        if not avant or not apres or avant[-1].close / apres[0].close < ratio / 2:
-            continue
-        bars = [
-            b.model_copy(
-                update={
-                    "open": b.open / ratio,
-                    "high": b.high / ratio,
-                    "low": b.low / ratio,
-                    "close": b.close / ratio,
-                    "volume": b.volume * ratio,
-                }
-            )
-            for b in avant
-        ] + apres
-    return bars
+    premiere = bars[0]
+    debut = datetime(premiere.date.year, premiere.date.month, premiere.date.day)
+    ancienne = db[OHLCV_COLLECTION].find_one(
+        {"ticker": premiere.ticker, "date": {"$lt": debut}}, sort=[("date", DESCENDING)]
+    )
+    if ancienne is None:
+        return
+    saut = premiere.close / ancienne["close"]
+    for operation in operations:
+        if explique(saut, operation.facteur, LIMITE_SEANCE):
+            appliquer(db, premiere.ticker, operation, debut)
+            return
 
 
 def backfill(
@@ -136,11 +133,16 @@ def backfill(
     store_raw: bool = True,
     verbose: bool = True,
 ) -> dict[str, int]:
-    """Télécharge, archive le CSV brut, parse, ajuste et remplace la série dans ohlcv_daily."""
+    """Télécharge, archive le CSV brut, parse, ajuste et remplace la série dans ohlcv_daily.
+
+    Les barres venues du BOC, qui fait foi, sont gardées.
+    """
     session = requests.Session()
     registre = discover_tickers(session)
     selection = (tickers or sorted(registre))[:limit]
     mongo = MongoStore(collection=OHLCV_COLLECTION)
+    db = mongo.collection.database
+    operations = charger_operations(db)
     objects = ObjectStore() if store_raw else None
     total_bars = 0
     ok_tickers = 0
@@ -156,8 +158,13 @@ def backfill(
         if objects is not None:
             key = objects.save_object(f"{RAW_PREFIX}/{ticker}.daily.csv", blob, "text/csv")
             source = objects.source(key)
-        bars = ajuster_fractionnements(parse_ohlcv(blob, ticker))
-        mongo.save_bars(bars, source=source)
+        bars = ajuster(parse_ohlcv(blob, ticker), operations.get(ticker, []))
+        if not bars:
+            continue
+        du_boc = mongo.collection.distinct("date", {"ticker": ticker, **DU_BOC})
+        connues = {d.date() for d in du_boc}
+        mongo.save_bars([b for b in bars if b.date not in connues], source=source)
+        _raccorder(db, bars, operations.get(ticker, []))
         obsoletes = mongo.delete_stale_bars(bars)
         total_bars += len(bars)
         ok_tickers += 1

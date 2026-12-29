@@ -31,6 +31,8 @@ def _remplir(db: Database) -> None:
     db["instruments"].insert_many([{"ticker": t, "nom": f"Société {t}"} for t in COURS])
     suspension = {"statut": "suspendu", "depuis": SEANCE, "avis": "270-2026", "document": "a.pdf"}
     db["instruments"].update_one({"ticker": "ETIT"}, {"$set": {"statuts": [suspension]}})
+    partage = {"date": SEANCE, "nature": "fractionnement", "facteur": 0.1, "titres": 10}
+    db["instruments"].update_one({"ticker": "SNTS"}, {"$set": {"operations": [partage]}})
     radiation = {"statut": "radie", "depuis": SEANCE}
     db["instruments"].insert_one({"ticker": "SVOC", "statuts": [radiation]})
     for rang, jour in enumerate((VEILLE, SEANCE)):
@@ -107,6 +109,7 @@ def test_stock_detail() -> None:
     detail = resp.json()
     assert detail["ticker"] == "SNTS"
     assert [b["close"] for b in detail["history"]] == [100.0, 105.0]
+    assert [(o["date"], o["facteur"]) for o in detail["operations"]] == [("2026-07-16", 0.1)]
 
 
 def test_stock_inconnu_404() -> None:

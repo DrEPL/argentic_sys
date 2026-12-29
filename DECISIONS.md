@@ -5,6 +5,75 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-29 : Fractionnements, attributions gratuites et droits ajustés d'après les avis
+
+**Décision** (F01-07) : `operations.py` lit les opérations sur titre dans les avis officiels
+(`corporate_events`) et ramène les cours antérieurs à l'échelle actuelle. Les volumes suivent le
+nombre de titres. Une opération n'est appliquée que si la rupture est visible : le dépôt public
+ajuste lui-même la plupart de ses cours, et une série n'est jamais ajustée deux fois. SONATEL n'est
+donc plus un cas particulier écrit dans `backfill.py`.
+
+**Ce que la source laissait à corriger** :
+- Six ruptures de cours depuis 2016, toutes expliquées par un document officiel :
+
+| Titre | Séance | Opération | Facteur |
+|---|---|---|---|
+| SONATEL | 26/10/2026 | fractionnement, 10 pour 1 | 0,1 |
+| SAFCA | 24/04/2026 | droit de souscription : 5 505 F, référence 3 890 F sans le droit | 0,7066 |
+| FILTISAC | 26/09/2025 | dividende exceptionnel de 564,96 F net, cours de 3 760 F | 0,8497 |
+| ONATEL BF | 05/02/2018 | fractionnement d'août 2018, 2 pour 1, ajusté par la source à partir de cette date seulement | 0,5 |
+| BOA Côte d'Ivoire | 09/06/2016 | attribution gratuite, 9 pour 41 | 0,82 |
+| BOA Niger | 03/06/2016 | attribution gratuite, 1 pour 19 | 0,95 |
+
+- Volumes de 36 titres avant le 05/02/2018 : la source reprend alors un autre fournisseur, dont les
+  volumes ne tiennent pas compte des fractionnements de 2012 à 2019. Quand elle les a ajustés
+  (PALMCI, SEMC et toutes les opérations de 2024), ils sont des multiples du rapport, arrondis à
+  l'entier inférieur : c'est ce qui permet de ne pas les ajuster deux fois.
+- SONATEL avant novembre 2006 : les 1 627 séances de l'ancien dépôt sont divisées par 10. La série
+  est continue de 1998 à aujourd'hui.
+
+**Règles** :
+- Le titre d'un avis donne le plus souvent le rapport (« 10 actions nouvelles pour 1 ancienne »).
+  `OPERATIONS` complète ceux qui ne le donnent pas ou dont la date est fausse, après lecture du
+  document : 12 opérations sur 60.
+- L'avis d'une attribution donne la date d'enregistrement. Le droit est détaché deux séances avant.
+- Droits de souscription : le CDC ne les cite pas, mais leur détachement fait baisser le cours de la
+  même façon. Ils sont ajustés avec la valeur théorique publiée par la BRVM.
+- Dividendes : seul un dividende exceptionnel est ajusté, pour son montant net, celui que la BRVM
+  retranche du cours. Un dividende annuel reste visible dans la série, même élevé : celui de
+  FILTISAC (1 161,60 F net), détaché le même jour, y laisse une baisse de 32 %.
+- `dividends` garde les montants de l'époque. `facteur_ajustement` les ramène au titre actuel.
+- Les opérations sont copiées dans `instruments` et renvoyées par l'API (`/stocks/{ticker}`), pour
+  être signalées sur les graphiques.
+
+**Chaque soir**, la collecte compare la série au cours précédent du BOC, déjà ajusté par la BRVM.
+Si un avis explique l'écart, l'historique du titre est ajusté et ses indicateurs sont recalculés.
+Sinon, un saut de plus de 7,6 % que le dividende du jour n'explique pas déclenche une alerte. Il faut
+alors lire l'avis, compléter `OPERATIONS` et relancer la séance. Cette règle complète celle du
+2026-07-21.
+
+**Backfill** : il garde désormais les barres venues du BOC, qui fait foi. Il se lance après `avis`,
+qui fournit les opérations.
+
+**Limites** :
+- Le registre ne contient aucun avis de ce type avant juin 2016. Les ruptures plus anciennes ne sont
+  pas expliquées et restent telles quelles.
+- Une baisse de moins de 7,6 % ne se distingue pas d'une séance ordinaire : le droit de souscription
+  de BOA Mali du 06/10/2021 (6,6 %) est connu et signalé, mais pas ajusté dans l'historique.
+- Le droit de souscription d'Unilever de juillet 2019 est écarté : le titre n'a aucun cours dans la
+  source entre le 23/07/2019 et le 03/07/2020.
+- BOA Niger passe de 702 F (26/09/2006) à 1 274 F (06/11/2006) entre l'ancien dépôt et la source,
+  sans explication trouvée.
+- Le volume n'est pas ajusté pour un droit de souscription ou un dividende. La valeur échangée de
+  SAFCA avant le 24/04/2026 est donc sous-estimée d'environ 30 %.
+
+**Correction de `boc.py`** : la veille d'une opération, le BOC ajoute une mention « (Val-T) » dans
+la ligne du titre, qui n'était alors plus lue (SONATEL, 23/10/2026).
+
+**Décideurs** : Nick (29/12/2026) pour le périmètre, règles proposées à sa relecture.
+
+---
+
 ## 2026-12-28 : Fondamentaux, nombre de titres et flottant contrôlés avec le BOC
 
 **Décision** (F01-10) : `fondamentaux.py` remplit `fundamentals`, une fiche par titre et par

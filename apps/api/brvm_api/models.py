@@ -35,9 +35,20 @@ class StatutPeriode(BaseModel):
     document: str | None = None
 
 
+class OperationTitre(BaseModel):
+    """Opération sur titre à signaler sur le graphique des cours."""
+
+    date: Date
+    nature: str
+    facteur: float
+    titres: float = 1.0
+    avis: str | None = None
+
+
 class StockDetail(StockSummary):
     metrics: dict | None = None
     statuts: list[StatutPeriode] = []
+    operations: list[OperationTitre] = []
     history: list[OhlcvBar] = []
 
 

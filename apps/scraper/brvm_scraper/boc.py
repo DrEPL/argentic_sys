@@ -197,7 +197,9 @@ def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
     """Transforme une ligne de cellules en cotation, ou None si ce n'en est pas une."""
     if len(cells) < 9 or not _TICKER_RE.match(cells[0]):
         return None
-    values = "|".join(cells[2:]).replace("|%", " %").split("|")
+    # La veille d'une opération sur titre, une mention « (Val-T) » s'intercale entre les nombres.
+    nombres = [c for c in cells[2:] if not c.startswith("(")]
+    values = "|".join(nombres).replace("|%", " %").split("|")
     f = [n for n in (_to_float(v) for v in values[:7]) if n is not None]
     if len(f) < 7:
         return None

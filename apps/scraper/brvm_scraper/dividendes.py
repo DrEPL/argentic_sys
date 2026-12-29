@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from collections import Counter
 from datetime import datetime, timedelta
@@ -25,6 +26,7 @@ from pymongo import ASCENDING, ReplaceOne
 from pymongo.database import Database
 
 from .config import MONGO_COLLECTION_MARKET
+from .operations import Operation, charger_operations
 from .registre import verifier_registre
 
 logger = logging.getLogger(__name__)
@@ -191,6 +193,13 @@ def noter_operations(
     return a_verifier
 
 
+def _facteur_ajustement(fiche: Fiche, operations: list[Operation]) -> float:
+    """Coefficient qui ramène un montant de l'époque au nombre de titres actuel."""
+    jour = (fiche.get("date_detachement") or fiche["date_paiement"]).date()
+    facteurs = (o.facteur for o in operations if o.titres != 1 and o.date > jour)
+    return round(math.prod(facteurs), 8)
+
+
 def _derniers_payes(db: Database) -> dict[str, list[dict[str, Any]]]:
     """Dividendes lus dans la colonne « Dernier dividende payé » du BOC, par titre."""
     champs = {"t": "$ticker", "net": "$dernier_dividende_net", "date": "$dernier_dividende_date"}
@@ -213,6 +222,8 @@ def ranger_dividendes(db: Database, blob: bytes) -> dict[str, int]:
     ``confirme`` vaut True si la colonne « Dernier dividende payé » du BOC donne le même net, False
     si elle en donne un autre (gardé dans ``net_boc``), None si aucun BOC collecté n'en parle.
     Les dates incohérentes sont gardées telles quelles et signalées dans ``anomalies_dates``.
+    Les montants sont ceux de l'époque : ``facteur_ajustement`` les ramène au titre d'aujourd'hui,
+    après les fractionnements et attributions gratuites.
 
     Returns
     -------
@@ -251,6 +262,7 @@ def ranger_dividendes(db: Database, blob: bytes) -> dict[str, int]:
         if (t, e) not in connues
     ]
     payes = _derniers_payes(db)
+    operations = charger_operations(db)
     for fiche in fiches:
         proches = [
             p["net"]
@@ -260,6 +272,9 @@ def ranger_dividendes(db: Database, blob: bytes) -> dict[str, int]:
         fiche["net_boc"] = proches[-1] if proches else None
         fiche["confirme"] = _proches(fiche["net"], proches[-1]) if proches else None
         fiche["anomalies_dates"] = anomalies_dates(fiche)
+        fiche["facteur_ajustement"] = _facteur_ajustement(
+            fiche, operations.get(fiche["ticker"], [])
+        )
 
     collection.bulk_write(
         [
