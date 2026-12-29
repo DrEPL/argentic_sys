@@ -63,21 +63,38 @@ def test_to_float(raw: str, expected: float | None) -> None:
 @pytest.mark.parametrize(
     ("ligne", "attendu"),
     [
-        ("SICC|SICOR CI|8 400|SP|SP|0,00 %|8 400|154,55 %|1919 25-sept.-00", "suspendu"),
+        ("SICC|SICOR CI|8 400|SP|SP|0,00 %|8 400|154,55 %|1919 25-sept.-00", ("suspendu", 8400)),
         (
             "SEMC|SONOCO METAL|1 495|SP|SP|0,00 %|1 495|113,57 %|14|28-déc.-21|0,94 % 837,31",
-            "suspendu",
+            ("suspendu", 1495),
         ),
         (
             "UNLC|UNILEVER CI|45 000|NC|NC|0,00 %|45 000|31,48 %|1233|9-juil.-12|645,37",
-            "non_cote",
+            ("non_cote", 45000),
         ),
     ],
 )
-def test_action_sans_cours_reconnue(ligne: str, attendu: str) -> None:
+def test_action_sans_cours_reconnue(ligne: str, attendu: tuple[str, float]) -> None:
     cells = ligne.split("|")
     assert _parse_mention(cells) == (cells[0], attendu)
     assert _parse_row(cells, SEANCE) is None
+
+
+# En perte, la ligne s'arrête au cours de référence.
+@pytest.mark.parametrize(("fin", "per"), [("|14,67", 14.67), ("", None)])
+def test_titre_cote_depuis_moins_d_un_an(fin: str, per: float | None) -> None:
+    # Bridge Bank, bulletin du 24/12/2026 : ni variation annuelle, ni dividende.
+    ligne = f"BBGC|BRIDGE BANK GROUP CI|7 995|7 980|7 980|-0,19|%|4 316|34 441 680|7 980{fin}"
+    quote = _parse_row(ligne.split("|"), SEANCE)
+    assert quote is not None
+    assert (quote.variation_annee_pct, quote.per, quote.cours_reference) == (None, per, 7980)
+
+
+@pytest.mark.parametrize("suite", ["-0,35 %", "0,35 %", "Capitalisation boursière (FCFA)"])
+def test_capitalisation_avec_ou_sans_variation(suite: str) -> None:
+    ligne = f"Capitalisation boursière (FCFA)(Actions & Droits) 18 123 934 503 220 {suite}"
+    trouve = boc._CAPITALISATION_RE.search(ligne)
+    assert trouve is not None and trouve[1] == "18 123 934 503 220"
 
 
 def test_dernier_dividende_paye(quotes: list) -> None:
@@ -88,6 +105,14 @@ def test_dernier_dividende_paye(quotes: list) -> None:
     assert lus["SICC"] == (1919, datetime(2000, 9, 25))
     # Titre jamais payeur : la colonne est vide.
     assert boc._dernier_dividende(["4,51 %", "19,16"], SEANCE) is None
+
+
+def test_per_et_capitalisation(quotes: list) -> None:
+    pers = {q.ticker: q.per for q in quotes}
+    assert (pers["NTLC"], pers["SAFC"], pers["BNBC"]) == (19.16, 50.97, 556.5)
+    # Sociétés en perte : pas de PER, le rendement ou la date termine la ligne.
+    assert {t for t, per in pers.items() if per is None} == {"SCRC", "SICC", "UNXC", "STAC"}
+    assert boc.lire_capitalisation(FIXTURE.read_bytes()) == 18_488_207_038_541
 
 
 def test_operations_en_cours() -> None:

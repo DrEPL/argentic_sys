@@ -10,7 +10,13 @@ import pytest
 from pymongo.database import Database
 
 from brvm_scraper import DailyBar, StockQuote, config
-from brvm_scraper.boc import BOCUnavailableError, SiteBRVMError, lire_actions, parse_entete
+from brvm_scraper.boc import (
+    BOCUnavailableError,
+    SansCours,
+    SiteBRVMError,
+    lire_actions,
+    parse_entete,
+)
 from brvm_scraper.collecte import (
     CollecteError,
     _prolonger_series,
@@ -140,6 +146,7 @@ def test_collecte_idempotente(db: Database) -> None:
     tailles = {c: db[c].count_documents({}) for c in collections}
     assert premier["cotations"] == tailles["ohlcv_daily"] == 47
     assert tailles["indices_daily"] == 2 and tailles["bonds"] > 100
+    assert premier["ecart_capitalisation"] is None  # aucun nombre de titres en base
     # Seul l'émetteur connu des avis a sa fiche ; les quatre autres annonces sont à vérifier.
     assert tailles["dividends"] == 1 and len(premier["dividendes_a_verifier"]) == 4
 
@@ -153,9 +160,13 @@ def test_collecte_idempotente(db: Database) -> None:
 def test_titre_suspendu_journalise(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     pdf = FIXTURE.read_bytes()
     quotes, _ = lire_actions(pdf, SEANCE)
-    lues = ([q for q in quotes if q.ticker != "SEMC"], {"SEMC": "suspendu"})
+    lues = ([q for q in quotes if q.ticker != "SEMC"], {"SEMC": SansCours("suspendu", 1500.0)})
     monkeypatch.setattr("brvm_scraper.collecte.lire_actions", lambda pdf, day: lues)
+    db["instruments"].insert_many([{"ticker": q.ticker, "nombre_actions": 1} for q in quotes])
     bilan = collecter_seance(db, FauxObjets(), SEANCE, pdf)  # ty: ignore[invalid-argument-type]
+    # Le titre suspendu compte dans la capitalisation, à son dernier cours.
+    ecart = f"{18_488_207_038_541 - round(sum(q.cloture for q in quotes)):+,}".replace(",", " ")
+    assert bilan["ecart_capitalisation"].startswith(f"écart de {ecart} FCFA")
     assert bilan["cotations"] == 46 and bilan["anomalies"] == {"SEMC": ["suspendu"]}
     note = db["data_quality"].find_one({"ticker": "SEMC"})
     assert note is not None and note["journal"][0]["motif"] == "suspendu"

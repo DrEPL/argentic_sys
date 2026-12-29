@@ -64,6 +64,7 @@ class Banc:
         self.anomalies: dict[str, list[str]] = {}
         self.statuts: list[dict[str, str]] = []
         self.annonces: list[str] = []
+        self.ecart_capitalisation: str | None = None
         self.devenus_fragiles: list[str] = []
 
     def jouer(
@@ -84,6 +85,7 @@ class Banc:
                             "seance": j,
                             "anomalies": self.anomalies,
                             "dividendes_a_verifier": self.annonces,
+                            "ecart_capitalisation": self.ecart_capitalisation,
                         }
                         for j in nouvelles
                     ],
@@ -201,20 +203,33 @@ def test_dividende_a_verifier_signale_une_fois(banc: Banc) -> None:
     ]
 
 
-def test_avis_non_mis_a_jour_sans_bloquer(banc: Banc) -> None:
-    async def lancer(etape: batch.Etape, delai: float, *args: Any) -> Any:
-        assert etape.task_name == "batch.avis"
-        raise RuntimeError("dépôt public injoignable")
+def test_ecart_de_capitalisation_signale_une_fois_par_mois(banc: Banc) -> None:
+    banc.ecart_capitalisation = "nombre de titres inconnu : BBGC"
+    banc.jouer(["2026-07-16", "2026-07-17"])
+    assert [d["message"] for d in banc.boite.docs.values()] == ["nombre de titres inconnu : BBGC"]
+    # Un autre motif n'est pas masqué par le premier.
+    banc.ecart_capitalisation = "écart de +500 FCFA"
+    banc.jouer(["2026-07-20"])
+    assert len(banc.boite.docs) == 2
 
-    async def deux_passages() -> list[dict | None]:
+
+def test_reference_non_mise_a_jour_sans_bloquer(banc: Banc) -> None:
+    async def lancer(etape: batch.Etape, delai: float, *args: Any) -> Any:
+        if etape.task_name == "batch.avis":
+            raise RuntimeError("dépôt public injoignable")
+        return {"titres": 48}
+
+    async def deux_passages() -> list[dict]:
         return [
-            await batch._suivre_avis(banc.boite, "2026-07-17", lancer)  # ty: ignore[invalid-argument-type]
+            await batch._suivre_references(banc.boite, "2026-07-17", lancer)  # ty: ignore[invalid-argument-type]
             for _ in range(2)
         ]
 
-    assert asyncio.run(deux_passages()) == [None, None]
+    # L'échec des avis n'empêche pas de mettre à jour les fondamentaux.
+    attendu = {"avis et dividendes": None, "fondamentaux": {"titres": 48}}
+    assert asyncio.run(deux_passages()) == [attendu, attendu]
     assert [d["message"] for d in banc.boite.docs.values()] == [
-        "avis et dividendes non mis à jour : dépôt public injoignable"
+        "avis et dividendes : mise à jour impossible, dépôt public injoignable"
     ]
 
 

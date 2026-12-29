@@ -25,13 +25,13 @@ from pymongo import ASCENDING, ReplaceOne
 from pymongo.database import Database
 
 from .config import MONGO_COLLECTION_MARKET
+from .registre import verifier_registre
 
 logger = logging.getLogger(__name__)
 
 DIVIDENDES_COLLECTION = "dividends"
 ECART_PAIEMENT = timedelta(days=15)  # deux dates plus proches désignent le même paiement
 ECART_MONTANT = 0.01  # écart relatif admis entre deux sources (arrondis)
-PART_MIN = 0.9  # part des fiches déjà en base à retrouver dans le dépôt public pour y croire
 
 _PAIEMENT_RE = re.compile(
     r"Paiement de dividendes? de (?P<montant>\d[\d ]*(?:,\d+)?) (?P<devise>F CFA|cents de dollars) "
@@ -41,16 +41,6 @@ _PAIEMENT_RE = re.compile(
 _DEVISES = {"F CFA": "FCFA", "cents de dollars": "USD_CENT"}
 
 Fiche = dict[str, Any]
-
-
-class RegistreError(RuntimeError):
-    """Le dépôt public est injoignable ou incomplet : la base garde sa dernière version."""
-
-
-def verifier_registre(lues: int, connues: int) -> None:
-    """Refuse un fichier du dépôt public vide, ou qui a perdu trop de fiches pour être crédible."""
-    if lues == 0 or lues < PART_MIN * connues:
-        raise RegistreError(f"registre incomplet : {lues} fiches lues, {connues} en base")
 
 
 def _nombre(brut: str) -> float:

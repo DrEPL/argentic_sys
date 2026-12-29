@@ -25,9 +25,10 @@ class StockQuote(BaseModel):
     volume: float = Field(ge=0)
     valeur_transigee: float = Field(ge=0)
     cours_reference: float = Field(gt=0)
-    variation_annee_pct: float
+    variation_annee_pct: float | None = None  # absente la première année de cotation
     dernier_dividende_net: float | None = None
     dernier_dividende_date: datetime | None = None
+    per: float | None = None  # calculé par la BRVM, absent si la société est en perte
 
     @field_validator("ticker")
     @classmethod

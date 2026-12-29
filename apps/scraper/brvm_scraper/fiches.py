@@ -1,8 +1,9 @@
 """Enrichissement du référentiel `instruments` depuis les fiches sociétés officielles BRVM.
 
 Chaque fiche (``brvm.org/fr/emetteurs/societes-cotees/{slug}``) fournit le **flottant**
-(free float), le **nombre d'actions**, le capital social et le secteur — données de
-référence requises par le Safety Score (capitalisation flottante, voir docs/spikes).
+(free float), la date de ces données, le capital social et le secteur. Beaucoup de fiches datent de
+2015 : ``fondamentaux.py`` ne retient que les flottants récents, et le nombre d'actions n'en est pas
+tiré (il est contrôlé avec la capitalisation du BOC).
 
 Les slugs sont découverts via les listes **par pays**, qui paginent côté serveur
 (contrairement à la liste générale, en JavaScript). Respecte le Crawl-delay de robots.txt.
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -31,17 +33,19 @@ from .config import (
 FICHE_URL = "https://www.brvm.org/fr/emetteurs/societes-cotees/{slug}"
 FICHE_CACHE = Path("data/fiche_cache")
 
-# Fiches dont le symbole affiché est irrégulier (« BOA CI », « CBI SA »…) et ne correspond
-# pas au ticker de cotation : correspondance explicite slug -> ticker.
+# Fiches dont le symbole affiché est irrégulier (« BOA CI », « CBI SA »…), vide (SICABLE) ou faux
+# (CFAO affiche celui de Bernabé) : correspondance explicite slug -> ticker.
 SLUG_TICKER = {
     "bank-africa-burkina-faso": "BOABF",
     "bank-africa-cote-divoire": "BOAC",
     "bank-africa-mali": "BOAM",
+    "compagnie-francaise-de-lafrique-occidentale-en-cote-divoire-cfao-ci": "CFAC",
     "coris-bank-international": "CBIBF",
     "ecobank-ci": "ECOC",
     "ecobank-transnational-incorporated-eti": "ETIT",
     "nsia-banque-ci": "NSBC",
     "oragroup-sa": "ORGT",
+    "societe-ivoirienne-de-cables-sicable": "CABC",
     "sucrivoire": "SCRC",
 }
 PAYS = (
@@ -58,17 +62,15 @@ _SLUG_RE = re.compile(r"societes-cotees/([a-z0-9-]+)")
 
 
 def _plain(html: str) -> str:
-    """Version texte de la page (balises retirées, espaces normalisés)."""
-    txt = re.sub(r"<[^>]+>", " ", html).replace("\xa0", " ").replace("&nbsp;", " ")
+    """Version texte de la page (balises et mise en page de Word retirées, espaces normalisés)."""
+    # Certains attributs contiennent un « <br /> », qui couperait la balise en deux.
+    txt = re.sub(r"(?s)<!--.*?-->|<(style|script)\b.*?</\1>|<br\s*/?>", " ", html)
+    txt = re.sub(r"<[^>]+>", " ", txt).replace("\xa0", " ").replace("&nbsp;", " ")
     return re.sub(r"\s+", " ", txt)
 
 
-def _num(raw: str) -> float:
-    return float(raw.replace(" ", "").replace(",", "."))
-
-
 def parse_fiche(html: str, known_tickers: set[str] | None = None) -> dict:
-    """Extrait {ticker, flottant_pct, nombre_actions, capital_social, secteur} d'une fiche.
+    """Extrait {ticker, flottant_fiche_pct, fiche_date, capital_social, secteur} d'une fiche.
 
     Si ``known_tickers`` est fourni, le ticker est validé contre cette liste (évite les
     faux positifs type « BOA » tronqué ou « Consei » de « Conseil »).
@@ -87,15 +89,15 @@ def parse_fiche(html: str, known_tickers: set[str] | None = None) -> dict:
                 break
     else:
         ticker = grab(r"Symbole\s*:?\s*([A-Z]{2,6})")
-    flottant = grab(r"FLOTTANT\s+(\d{1,3}(?:[.,]\d+)?)")
-    shares = grab(r"Nombre total d.?actions\s*\([^)]*\)\s*(\d[\d ]*\d)")
-    capital = grab(r"Capital social[^:]*:\s*(\d[\d ]*\d)")
+    flottant = grab(r"FLOTTANT(?:\s*\([^)]*\)|\s*-\s*BRVM)?\s*(\d{1,3}(?:[.,]\d+)?)")
+    jour = grab(r"Nombre total d.?actions\s*\(au (\d{2}/\d{2}/\d{4})\)")
+    capital = grab(r"Capital social[^:]*:\s*(\d[\d .]*\d)")
     secteur = grab(r"Secteur d.?activit.s\s*:?\s*([A-ZÀ-Ý][A-ZÀ-Ý ]*?)\s+[A-Z][a-z]")
     return {
         "ticker": ticker,
-        "flottant_pct": _num(flottant) if flottant else None,
-        "nombre_actions": int(_num(shares)) if shares else None,
-        "capital_social": int(_num(capital)) if capital else None,
+        "flottant_fiche_pct": float(flottant.replace(",", ".")) if flottant else None,
+        "fiche_date": datetime.strptime(jour, "%d/%m/%Y") if jour else None,
+        "capital_social": int(re.sub(r"\D", "", capital)) if capital else None,
         "secteur": secteur,
     }
 
@@ -144,7 +146,7 @@ def fetch_fiche(slug: str, session: requests.Session | None = None) -> str | Non
 def enrich_instruments(
     uri: str = MONGO_URI, db_name: str = MONGO_DB, verbose: bool = True
 ) -> dict[str, int]:
-    """Découvre les fiches, parse le flottant/actions/secteur et upsert dans `instruments`."""
+    """Découvre les fiches, parse le flottant et le secteur, et upsert dans `instruments`."""
     session = requests.Session()
     slugs = discover_slugs(session)
     if verbose:
@@ -175,17 +177,18 @@ def enrich_instruments(
         ops.append(UpdateOne({"ticker": info["ticker"]}, {"$set": payload}, upsert=True))
         parsed += 1
         if verbose:
+            jour = info["fiche_date"]
+            date_fiche = f"au {jour:%d/%m/%Y}" if jour else "sans date"
             print(
-                f"  {info['ticker']:6s} flottant={info['flottant_pct']}% "
-                f"actions={info['nombre_actions']}",
+                f"  {info['ticker']:6s} flottant={info['flottant_fiche_pct']}% {date_fiche}",
                 flush=True,
             )
 
     if ops:
         instruments.bulk_write(ops)
     total = instruments.count_documents({})
-    with_float = instruments.count_documents({"flottant_pct": {"$exists": True}})
-    have = set(instruments.distinct("ticker", {"flottant_pct": {"$exists": True}}))
+    with_float = instruments.count_documents({"flottant_fiche_pct": {"$exists": True}})
+    have = set(instruments.distinct("ticker", {"flottant_fiche_pct": {"$exists": True}}))
     missing = sorted(known - have)
     client.close()
     if verbose:
@@ -201,7 +204,7 @@ def enrich_instruments(
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(
         prog="brvm-fiches",
-        description="Enrichit `instruments` (flottant, actions) depuis les fiches BRVM.",
+        description="Enrichit `instruments` (flottant, capital, secteur) depuis les fiches BRVM.",
     ).parse_args(argv)
     enrich_instruments()
     return 0

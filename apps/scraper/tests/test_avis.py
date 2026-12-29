@@ -10,10 +10,10 @@ import pytest
 from pymongo import MongoClient
 from pymongo.database import Database
 
-from brvm_scraper import avis, config
+from brvm_scraper import avis, config, registre
 from brvm_scraper.avis import archiver_pdf, lire_registre, mettre_a_jour, ranger_avis
 from brvm_scraper.boc import SiteBRVMError
-from brvm_scraper.dividendes import RegistreError
+from brvm_scraper.registre import RegistreError
 
 from .test_dividendes import _blob, _source
 from .test_storage import needs_mongo
@@ -177,7 +177,7 @@ def test_mise_a_jour_complete_les_statuts(db: Database, monkeypatch: pytest.Monk
         "events.json": _registre(_evenement(1)),
         "dividendes.json": _blob(_source()),
     }
-    monkeypatch.setattr(avis, "fetch_github", lambda chemin: fichiers.get(chemin))
+    monkeypatch.setattr(registre, "fetch_github", lambda chemin: fichiers.get(chemin))
     # Le BOC a déjà signalé la suspension ; son avis arrive au registre le lendemain.
     suspension = {"statut": "suspendu", "depuis": datetime(2026, 9, 16)}
     db["instruments"].insert_one({"ticker": "SICC", "statuts": [suspension]})

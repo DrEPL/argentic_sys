@@ -14,6 +14,7 @@ import time
 from datetime import date as Date
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import pdfplumber
 import requests
@@ -68,6 +69,19 @@ _FIELD_NAMES = (
 )
 # Colonne « Dernier dividende payé » : net et date (« 721,6 18-août-25 », « ,92 30-juin-26 »).
 _DERNIER_DIVIDENDE_RE = re.compile(r"(\d[\d ]*(?:,\d+)?|,\d+) (\d{1,2})-([a-zéû]+)\.?-(\d{2})\b")
+# PER, en fin de ligne : le rendement qui le précède se termine, lui, par « % ».
+_PER_RE = re.compile(r"(?:^|[% ])(\d[\d ]*,\d{2})$")
+_CAPITALISATION_RE = re.compile(
+    r"Capitalisation boursière \(FCFA\)\(Actions & Droits\) (\d[\d ]*\d) "
+    r"(?:-?\d+,\d+ %|Capitalisation)"  # la variation manque certains jours
+)
+
+
+class SansCours(NamedTuple):
+    """Titre coté, mais sans cours le jour du bulletin."""
+
+    motif: str  # suspendu ou non_cote
+    cours: float | None  # dernier cours connu, que la BRVM garde dans sa capitalisation
 
 
 class BOCUnavailableError(RuntimeError):
@@ -181,14 +195,17 @@ def _dernier_dividende(cells: list[str], day: Date) -> tuple[float, datetime] | 
 
 def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
     """Transforme une ligne de cellules en cotation, ou None si ce n'en est pas une."""
-    if len(cells) < 10 or not _TICKER_RE.match(cells[0]):
+    if len(cells) < 9 or not _TICKER_RE.match(cells[0]):
         return None
-    values = [c for c in cells[2:] if c.strip() != "%"]
-    nums = [_to_float(v) for v in values[:8]]
-    if len(nums) < 8 or any(n is None for n in nums):
+    values = "|".join(cells[2:]).replace("|%", " %").split("|")
+    f = [n for n in (_to_float(v) for v in values[:7]) if n is not None]
+    if len(f) < 7:
         return None
-    f = [n for n in nums if n is not None]
-    dividende = _dernier_dividende(values[8:], day)
+    # Un titre coté depuis moins d'un an n'a pas de variation annuelle : la suite est décalée.
+    annee = _to_float(values[7]) if len(values) > 7 and values[7].endswith("%") else None
+    suite = values[7:] if annee is None else values[8:]
+    dividende = _dernier_dividende(suite, day)
+    per = _PER_RE.search(" ".join(suite))
     try:
         return StockQuote(
             date=day,
@@ -201,31 +218,32 @@ def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
             volume=f[4],
             valeur_transigee=f[5],
             cours_reference=f[6],
-            variation_annee_pct=f[7],
+            variation_annee_pct=annee,
             dernier_dividende_net=dividende[0] if dividende else None,
             dernier_dividende_date=dividende[1] if dividende else None,
+            per=_to_float(per[1]) if per else None,
         )
     except ValidationError:
         return None
 
 
-def _parse_mention(cells: list[str]) -> tuple[str, str] | None:
-    """Ticker et motif d'une action sans cours du jour (suspendue ou non cotée), sinon None."""
+def _parse_mention(cells: list[str]) -> tuple[str, SansCours] | None:
+    """Ticker d'une action sans cours du jour (suspendue ou non cotée), avec son motif."""
     if not _TICKER_RE.match(cells[0]):
         return None
     motifs = [_MENTIONS[c] for c in cells[2:] if c in _MENTIONS]
-    return (cells[0], motifs[0]) if motifs else None
+    return (cells[0], SansCours(motifs[0], _to_float(cells[2]))) if motifs else None
 
 
-def lire_actions(pdf_bytes: bytes, day: Date) -> tuple[list[StockQuote], dict[str, str]]:
-    """Extrait d'un BOC les cotations actions et les titres sans cours (ticker -> motif).
+def lire_actions(pdf_bytes: bytes, day: Date) -> tuple[list[StockQuote], dict[str, SansCours]]:
+    """Extrait d'un BOC les cotations actions et les titres sans cours, par ticker.
 
     Les cotations actions sont contiguës en début de BOC (pages ~2-3). Dès qu'une page
     n'apporte plus de cotation après en avoir trouvé, on s'arrête : inutile de parser les
     ~15 pages suivantes (obligations, annexes). Gain de vitesse ~4x.
     """
     quotes: list[StockQuote] = []
-    sans_cours: dict[str, str] = {}
+    sans_cours: dict[str, SansCours] = {}
     seen: set[str] = set()
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
@@ -279,6 +297,13 @@ def lire_operations(pdf_bytes: bytes) -> list[tuple[str, str]]:
 def ingest_actions(day: Date, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[StockQuote]:
     """Télécharge puis parse les cotations actions d'une séance."""
     return parse_actions(fetch_boc(day, cache_dir=cache_dir), day)
+
+
+def lire_capitalisation(pdf_bytes: bytes) -> float | None:
+    """Capitalisation totale des actions, imprimée sur la première page du BOC."""
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        trouve = _CAPITALISATION_RE.search(pdf.pages[0].extract_text() or "")
+    return _to_float(trouve[1]) if trouve else None
 
 
 def parse_entete(pdf_bytes: bytes) -> tuple[Date | None, dict[str, float]]:

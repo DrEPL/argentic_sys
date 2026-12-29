@@ -13,11 +13,13 @@ score de fiabilité des données et le **Safety Score**.
 | Fiabilité | `fiabilite.py` | `data_quality` |
 | Safety Score | `safety.py` | `risk_scores` |
 | Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends` |
+| Fondamentaux | `brvm_scraper.fondamentaux` | `fundamentals`, `instruments` (nombre de titres, flottant) |
 
 Il passe cinq fois par jour (7 h, 13 h, 17 h, 19 h et 21 h, heure d'Abidjan), week-end compris, car
 la BRVM publie souvent le BOC en retard. Chaque passage traite tous les bulletins manquants des 10
-derniers jours ouvrés. Le statut de chaque séance est dans `batch_runs`. Les avis sont mis à jour en
-dernier, même sans nouveau bulletin : s'ils échouent, les scores sont déjà publiés.
+derniers jours ouvrés. Le statut de chaque séance est dans `batch_runs`. Les avis et les
+fondamentaux sont mis à jour en dernier, même sans nouveau bulletin : s'ils échouent, les scores
+sont déjà publiés.
 
 **Avant le premier lancement**, l'historique doit avoir moins de 10 jours ouvrés de retard, sinon
 le batch refuse de tourner. Le backfill remplace les séries de l'ancien dépôt (voir DECISIONS.md) :
@@ -26,6 +28,7 @@ le batch refuse de tourner. Le backfill remplace les séries de l'ancien dépôt
 python -m brvm_scraper.backfill
 python -m brvm_scraper.indices
 python -m brvm_scraper.avis
+python -m brvm_scraper.fondamentaux
 ```
 
 ```bash
@@ -47,10 +50,10 @@ python -m brvm_agents.indicateurs
 
 Le batch écrit à l'équipe quand le site de la BRVM est en panne, quand un bulletin est refusé ou
 introuvable depuis 5 jours, quand une étape échoue, quand un titre est suspendu, repris, radié ou
-admis, quand ses données deviennent peu fiables ou que sa série est rompue, et quand un dividende
-annoncé dans le bulletin n'a pas pu être rangé. Un seul email par passage regroupe les alertes.
-Elles sont gardées dans `alertes_internes` : un email qui ne part pas est renvoyé au passage
-suivant.
+admis, quand ses données deviennent peu fiables ou que sa série est rompue, quand un dividende
+annoncé dans le bulletin n'a pas pu être rangé, et quand la capitalisation du bulletin ne correspond
+plus aux nombres de titres en base. Un seul email par passage regroupe les alertes. Elles sont
+gardées dans `alertes_internes` : un email qui ne part pas est renvoyé au passage suivant.
 
 Renseigner `SMTP_USER` et `SMTP_PASSWORD` dans `.env` (voir `.env.example`), puis :
 
@@ -76,8 +79,8 @@ l'indice de marché (`indices_daily`). Six métriques transverses :
 Chaque métrique → sous-score 0-100 (rang transverse), pondéré → Safety Score. Stocké dans
 la collection `risk_scores`.
 
-**Approximations v0** (voir DECISIONS.md) : liquidité en proxy (valeur échangée, faute de
-flottant complet — 31/47), beta vs Composite, sentiment différé.
+**Approximations v0** (voir DECISIONS.md) : liquidité en proxy (valeur échangée ; le
+flottant, désormais complet, n'est pas encore pris en compte), beta vs Composite, sentiment différé.
 
 ## Installation & usage
 

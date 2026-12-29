@@ -13,14 +13,15 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Cache disque + respect du `Crawl-delay: 10` de robots.txt.
 - ✅ Rangement dans **MongoDB** (collection `market_data`, upsert idempotent) et **MinIO** (PDF bruts).
 - ✅ Backfill historique OHLCV 2006→présent (dépôt public `harzat/brvm-data-public`) dans `ohlcv_daily` : 48 titres, inversion bas/ouverture corrigée, fractionnement SONATEL ajusté.
-- ✅ Référentiel `instruments` (ticker → nom) enrichi du **flottant / nb d'actions / secteur** via les fiches sociétés BRVM (28/47 titres — parsing à affiner sur les pages à structure variable).
+- ✅ Référentiel `instruments` (ticker → nom) enrichi du capital, du secteur et du **flottant** daté via les fiches sociétés BRVM (45 fiches, souvent anciennes).
+- ✅ **Fondamentaux** dans `fundamentals` : comptes de 5 exercices, bénéfice par action, PER, plus le nombre de titres et le flottant de toute la cote dans `instruments`, contrôlés avec le BOC (F01-10).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
 - ✅ Backfill des **indices** BRVM (Composite, BRVM-30, sectoriels) dans `indices_daily` — 18 indices, ~50 k points.
 - ✅ **Obligations** (BOC) dans `bonds` : code, taux, échéance, période, prochain coupon, type (souveraine/entreprise/FCTC) — 204/séance.
 - ✅ **Statut de cotation** dans `instruments` : suspensions, reprises, radiations et admissions, lues chaque soir dans le BOC (mention « SP ») et complétées par les avis officiels (F01-11).
 - ✅ **Avis officiels** dans `corporate_events` : environ 7 500 avis depuis 1998, classés en neuf familles, avec le lien vers chaque PDF (F01-03). L'archivage des PDF attend le serveur.
 - ✅ **Dividendes** dans `dividends` : brut, net, détachement et paiement par titre et par exercice, comparés au BOC (F01-03).
-- ⏳ À venir : compléter le flottant (~19 fiches) ; rating obligataire (Bloomfield/WARA).
+- ⏳ À venir : rating obligataire (Bloomfield/WARA).
 
 ## Installation
 
@@ -53,8 +54,11 @@ python -m brvm_scraper.instruments
 # Backfill des bulletins BOC riches (2018->présent) dans market_data — ~5-6h en complet
 python -m brvm_scraper.boc_backfill --from 2026-06-22 --to 2026-07-21
 
-# Enrichir instruments avec le flottant/actions depuis les fiches sociétés BRVM (~10 min)
+# Enrichir instruments avec le flottant et le secteur depuis les fiches sociétés BRVM (~10 min)
 python -m brvm_scraper.fiches
+
+# Comptes annuels, PER, nombre de titres et flottant (relançable, après fiches)
+python -m brvm_scraper.fondamentaux
 
 # Backfill des indices BRVM (Composite, BRVM-30, sectoriels) dans indices_daily
 python -m brvm_scraper.indices
@@ -107,19 +111,22 @@ brvm_scraper/
   backfill.py     backfill GitHub 2006->présent -> ohlcv_daily (+ CSV bruts MinIO)
   boc_backfill.py backfill des bulletins BOC (2018->présent) -> market_data
   instruments.py  référentiel ticker -> nom (collection instruments)
-  fiches.py       enrichit instruments (flottant, actions, secteur) via les fiches BRVM
+  fiches.py       enrichit instruments (flottant daté, capital, secteur) via les fiches BRVM
+  fondamentaux.py comptes et PER -> fundamentals ; nombre de titres et flottant -> instruments
   indices.py      backfill des indices BRVM -> indices_daily (marché de référence pour le beta)
   collecte.py     collecte du soir : BOC -> toutes les collections, rattrapage, journal qualité
   statuts.py      statut de cotation (F01-11) -> liste statuts d'instruments
   avis.py         avis officiels (F01-03) -> corporate_events ; PDF -> MinIO à la demande
+  registre.py     lecture des registres JSON du dépôt public
   dividendes.py   dividendes du dépôt public et du BOC -> dividends
   bonds.py        ingestion des obligations (BOC) -> collection bonds
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
 
 Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlcv_daily`
-(série OHLCV historique), `instruments` (référentiel ticker -> nom, flottant, statuts),
-`corporate_events` (avis officiels) et `dividends` (une fiche par titre et par exercice).
+(série OHLCV historique), `instruments` (référentiel ticker -> nom, nombre de titres, flottant,
+statuts), `corporate_events` (avis officiels), `dividends` et `fundamentals` (une fiche par titre et
+par exercice).
 Voir DECISIONS.md.
 ```
 

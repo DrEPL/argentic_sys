@@ -24,10 +24,10 @@ import requests
 from pymongo import ASCENDING, MongoClient, UpdateOne
 from pymongo.database import Database
 
-from .backfill import RAW_PREFIX, fetch_github
 from .boc import SiteBRVMError, telecharger_pdf
 from .config import MONGO_DB, MONGO_URI
-from .dividendes import RegistreError, ranger_dividendes, verifier_registre
+from .dividendes import ranger_dividendes
+from .registre import RegistreError, telecharger_registre, verifier_registre
 from .statuts import ADMISSION, REPRISE, SUSPENSION, charger_historique, reference_avis
 from .storage import ObjectStore
 
@@ -214,22 +214,16 @@ def mettre_a_jour(db: Database, objets: ObjectStore, pdf: int = 0) -> dict[str, 
     RegistreError
         Si le dépôt public ne répond pas, ou si son registre est incomplet.
     """
-    blobs: dict[str, bytes] = {}
-    for fichier in ("events.json", "dividendes.json"):
-        blob = fetch_github(fichier)
-        if blob is None:
-            raise RegistreError(f"dépôt public injoignable ({fichier})")
-        objets.save_object(f"{RAW_PREFIX}/{fichier}", blob, "application/json")
-        blobs[fichier] = blob
-
-    avis = lire_registre(blobs["events.json"])
+    evenements = telecharger_registre(objets, "events.json")
+    dividendes = telecharger_registre(objets, "dividendes.json")
+    avis = lire_registre(evenements)
     nouveaux = ranger_avis(db, avis)
     if {a["categorie"] for a in nouveaux} & {ADMISSION, SUSPENSION, REPRISE}:
-        charger_historique(db, blobs["events.json"])
+        charger_historique(db, evenements)
     return {
         "avis": len(avis),
         "nouveaux": len(nouveaux),
-        "dividendes": ranger_dividendes(db, blobs["dividendes.json"]),
+        "dividendes": ranger_dividendes(db, dividendes),
         "pdf": archiver_pdf(db, objets, pdf) if pdf else 0,
     }
 

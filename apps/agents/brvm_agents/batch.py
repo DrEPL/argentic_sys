@@ -2,7 +2,8 @@
 
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
 indicateurs, fiabilité et Safety Score. Le Prédicteur et le Sentiment s'ajouteront à ``ETAPES``.
-Les avis officiels et les dividendes sont mis à jour en dernier, une fois les scores publiés.
+Les avis officiels, les dividendes et les fondamentaux sont mis à jour en dernier, une fois les
+scores publiés.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -28,7 +29,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 
-from brvm_scraper.avis import mettre_a_jour
+from brvm_scraper import avis, fondamentaux
 from brvm_scraper.collecte import collecter
 from brvm_scraper.storage import ObjectStore
 from pymongo import MongoClient
@@ -111,7 +112,14 @@ def etape_safety_score(seance: str) -> int:
 def etape_avis() -> dict[str, Any]:
     """Avis officiels et dividendes, sans archiver les PDF. Aucun score n'en dépend encore."""
     with _base() as db:
-        return mettre_a_jour(db, ObjectStore())
+        return avis.mettre_a_jour(db, ObjectStore())
+
+
+@broker.task(task_name="batch.fondamentaux")
+def etape_fondamentaux() -> dict[str, Any]:
+    """Comptes annuels, PER, nombre de titres et flottant. Aucun score n'en dépend encore."""
+    with _base() as db:
+        return fondamentaux.mettre_a_jour(db, ObjectStore())
 
 
 # Étapes de calcul, dans l'ordre, après la collecte.
@@ -119,6 +127,11 @@ ETAPES: list[tuple[str, Etape]] = [
     ("indicateurs", etape_indicateurs),
     ("fiabilite", etape_fiabilite),
     ("safety_score", etape_safety_score),
+]
+# Données de référence, mises à jour après les scores : leur échec ne bloque rien.
+REFERENCES: list[tuple[str, Etape]] = [
+    ("avis et dividendes", etape_avis),
+    ("fondamentaux", etape_fondamentaux),
 ]
 
 
@@ -201,6 +214,10 @@ async def _enchainer(
                 await asyncio.to_thread(
                     alertes.deposer, boite, s["seance"], message, f"dividende:{annonce}"
                 )
+            if ecart := s["ecart_capitalisation"]:
+                # Une alerte par mois et par motif, donné par le premier mot du message.
+                cle = f"capitalisation:{s['seance'][:7]}:{ecart.split()[0]}"
+                await asyncio.to_thread(alertes.deposer, boite, s["seance"], ecart, cle)
         for c in collecte["statuts"]:
             await _signaler_titres(boite, c["depuis"], [c["ticker"]], MESSAGES_STATUT[c["statut"]])
 
@@ -235,15 +252,18 @@ async def _enchainer(
     return bilan
 
 
-async def _suivre_avis(boite: Collection, cible: str, lancer: Lanceur) -> dict[str, Any] | None:
-    """Met à jour avis et dividendes. Un échec alerte une fois par jour, sans bloquer les scores."""
-    try:
-        return await lancer(etape_avis, DELAI_CALCUL)
-    except Exception as exc:
-        logger.exception("Avis et dividendes non mis à jour")
-        message = f"avis et dividendes non mis à jour : {exc or type(exc).__name__}"
-        await asyncio.to_thread(alertes.deposer, boite, cible, message, f"avis:{cible}")
-        return None
+async def _suivre_references(boite: Collection, cible: str, lancer: Lanceur) -> dict[str, Any]:
+    """Met à jour les données de référence. Un échec alerte une fois par jour, sans rien bloquer."""
+    bilans: dict[str, Any] = {}
+    for sujet, etape in REFERENCES:
+        try:
+            bilans[sujet] = await lancer(etape, DELAI_CALCUL)
+        except Exception as exc:
+            logger.exception("Échec de la mise à jour : %s", sujet)
+            message = f"{sujet} : mise à jour impossible, {exc or type(exc).__name__}"
+            await asyncio.to_thread(alertes.deposer, boite, cible, message, f"{sujet}:{cible}")
+            bilans[sujet] = None
+    return bilans
 
 
 async def executer(
@@ -255,7 +275,7 @@ async def executer(
     -------
     dict
         Cible, statut (publie, rien_de_neuf, panne_source, echec, verrouille), séances publiées,
-        bilans de la collecte et des avis (None si leur mise à jour a échoué).
+        bilans de la collecte et des données de référence (None pour une mise à jour en échec).
     """
     jeton = uuid.uuid4().hex
     async with Redis.from_url(REDIS_URL, decode_responses=True) as redis:
@@ -267,7 +287,7 @@ async def executer(
                 bilan = await _enchainer(
                     db["batch_runs"], boite, redis, cible.isoformat(), forcer, lancer
                 )
-                bilan["avis"] = await _suivre_avis(boite, cible.isoformat(), lancer)
+                bilan["references"] = await _suivre_references(boite, cible.isoformat(), lancer)
                 await asyncio.to_thread(alertes.envoyer_en_attente, boite)
                 return bilan
         finally:

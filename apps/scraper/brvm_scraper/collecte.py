@@ -5,7 +5,7 @@ collecte cherche donc, à chaque passage, tous les bulletins récents encore man
 seulement celui du jour. Pour chacun : validation, cotations (``market_data``), obligations
 (``bonds``), séries ``ohlcv_daily`` et ``indices_daily``, puis dividendes annoncés
 (``dividends``). Chaque ligne écartée ou suspecte est journalisée avec son motif dans
-``data_quality``.
+``data_quality``. La capitalisation du bulletin sert à contrôler le nombre de titres.
 
 Toutes les écritures sont des upserts : une collecte peut être relancée sans risque.
 """
@@ -33,6 +33,7 @@ from .boc import (
     SiteBRVMError,
     fetch_boc,
     lire_actions,
+    lire_capitalisation,
     lire_operations,
     oublier_boc,
     parse_entete,
@@ -40,6 +41,7 @@ from .boc import (
 from .bonds import BONDS_COLLECTION, parse_bonds
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
 from .dividendes import noter_operations
+from .fondamentaux import ecart_capitalisation
 from .indices import INDICES_COLLECTION
 from .models import DailyBar, StockQuote
 from .statuts import actualiser
@@ -232,8 +234,8 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
     brutes, sans_cours = lire_actions(pdf, day)
     composite = _verifier_bulletin(db, pdf, brutes, day)
     quotes, journal = valider_cotations(brutes)
-    for ticker, motif in sans_cours.items():
-        journal[ticker] = [{"motif": motif, "detail": "aucun cours dans le bulletin"}]
+    for ticker, absent in sans_cours.items():
+        journal[ticker] = [{"motif": absent.motif, "detail": "aucun cours dans le bulletin"}]
     source = objets.source(objets.save_boc(day, pdf))
 
     def _store(collection: str, cles: tuple[str, ...] = ("ticker", "date")) -> MongoStore:
@@ -256,6 +258,11 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
     barres = _prolonger_series(db, quotes, day, source, journal)
     _journaliser(db, {q.ticker for q in brutes}, day, journal)
     a_verifier = noter_operations(db, lire_operations(pdf), _dt(day))
+    ecart: str | None = "capitalisation illisible, nombre de titres non contrôlé"
+    if capitalisation := lire_capitalisation(pdf):
+        cours = {q.ticker: q.cloture for q in brutes}
+        cours |= {ticker: absent.cours for ticker, absent in sans_cours.items() if absent.cours}
+        ecart = ecart_capitalisation(db, capitalisation, cours, _dt(day))
 
     _, indices = parse_entete(pdf)
     indices[INDICE_REPERE] = composite
@@ -275,6 +282,7 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
         "obligations": len(bonds),
         "anomalies": {t: [e["motif"] for e in lignes] for t, lignes in journal.items()},
         "dividendes_a_verifier": a_verifier,
+        "ecart_capitalisation": ecart,
     }
 
 

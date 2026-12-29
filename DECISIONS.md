@@ -5,6 +5,59 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-28 : Fondamentaux, nombre de titres et flottant contrôlés avec le BOC
+
+**Décision** (F01-10) : `fondamentaux.py` remplit `fundamentals`, une fiche par titre et par
+exercice (CDC §4.4), et complète le nombre de titres et le flottant dans `instruments`. Le batch le
+lance après les scores, comme les avis : un échec alerte sans rien bloquer.
+
+**Source** : le dépôt public relève chaque jour les comptes publiés par SikaFinance (48 titres, cinq
+exercices, 240 fiches). Seuls les montants sont repris ; marges, rentabilité et croissance se
+recalculent. Un exercice que la source ne montre plus reste en base. Le dividende reste dans
+`dividends`, qui a la même clé. Pour une banque, `ca` est le produit net bancaire.
+
+**Bénéfice par action (BNPA) et PER** :
+- `per` est le dernier cours divisé par `bnpa`, sur l'exercice de référence (`reference: true`), le
+  dernier publié. Il reste vide pour une société en perte.
+- Le BOC imprime son propre PER, d'où l'on tire le BNPA de la BRVM (`bnpa_boc`, `per_boc`). En
+  décembre 2026, il confirme 37 titres sur 48. Quatre sociétés en perte n'ont pas de PER, et SEMC,
+  suspendu, n'est pas comparé : un PER de plus de 30 jours peut porter sur d'anciens comptes.
+- Il diffère pour 6 titres : BICB, ONTBF, SDCC, TTLS, CABC et ABJC. Vérification faite dans leurs
+  états financiers, la BRVM retient leurs comptes IFRS et le dépôt public leurs comptes locaux
+  (SYSCOHADA). Seul le résultat de BICB dans le dépôt public (24,2 Md, contre 36,2 Md en IFRS) n'a
+  été retrouvé dans aucun document. Les deux BNPA sont gardés ; il reste à choisir lequel utiliser
+  dans la note des comptes (§2.2.3).
+- ETI : le dépôt public donne 10 F de BNPA pour 2025. Le BOC confirme le calcul « résultat net /
+  nombre de titres », soit 19,11 F, qui est retenu (`origine_bnpa: calcule`).
+
+**Nombre de titres** : la capitalisation imprimée par le BOC est la somme des nombres de titres
+multipliés par les cours. Avec les nombres du dépôt public et trois corrections (Sonatel, SAFCA,
+Bridge Bank), le compte tombe juste au franc près sur les 31 bulletins en cache, de juin à décembre
+2026. La collecte refait ce contrôle chaque jour. Un écart déclenche une alerte, qui propose le
+titre concerné si un avis récent porte sur son capital ; il faut alors compléter `NOMBRE_TITRES`.
+
+**Flottant** : celui de la fiche officielle de la BRVM si elle a moins de trois ans, sinon celui du
+dépôt public, dont ni la date ni l'origine ne sont connues (`flottant_source`). Les 20 % exacts de
+NSIA Banque, Oragroup et SIB sont à prendre avec prudence. Bridge Bank n'a pas de fiche : 20 %,
+d'après son avis de première cotation (10 millions de titres vendus sur 50).
+
+**Corrections de `fiches.py`** : 24 nombres d'actions en base étaient faux, car la plupart des
+fiches datent de 2015 ou écrivent « 27.450.000 ». Le nombre d'actions n'en est donc plus tiré. La
+fiche de CFAO, qui affiche le symbole de Bernabé, et celle de SICABLE, sans symbole, sont rattachées
+à leur titre. La décision du 2026-07-21 (flottant et nombre d'actions tirés des fiches) est donc
+modifiée.
+
+**Correction de `boc.py`** : un titre coté depuis moins d'un an n'a pas de variation annuelle dans
+le BOC. Le PER de Bridge Bank était donc rangé à la place de cette variation, désormais laissée
+vide.
+
+**Limites** : la source s'arrête à 2024 pour SEMC et SICC, et à 2023 pour UNLC. La licence de
+SikaFinance reste à obtenir avant toute offre payante (§2.1).
+
+**Décideurs** : Nick (28/12/2026) pour le périmètre, règles proposées à sa relecture.
+
+---
+
 ## 2026-12-28 : Avis officiels classés, dividendes brut et net
 
 **Décision** (F01-03) : `avis.py` et `dividendes.py` remplissent `corporate_events` et `dividends`,
