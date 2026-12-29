@@ -11,8 +11,10 @@ from __future__ import annotations
 import io
 import re
 import time
+from collections.abc import Iterable
 from datetime import date as Date
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,7 +35,7 @@ from .config import (
 from .models import StockQuote
 
 _TICKER_RE = re.compile(r"^[A-Z]{2,6}$")
-_MOIS = (
+MOIS = (
     "janvier",
     "février",
     "mars",
@@ -48,7 +50,7 @@ _MOIS = (
     "décembre",
 )
 _DATE_BULLETIN_RE = re.compile(
-    rf"(\d{{1,2}})(?:er)?\s+({'|'.join(_MOIS)})\s+(\d{{4}})", re.IGNORECASE
+    rf"(\d{{1,2}})(?:er)?\s+({'|'.join(MOIS)})\s+(\d{{4}})", re.IGNORECASE
 )
 # Indices de marché affichés en tête du bulletin -> code de la collection indices_daily.
 _INDICES_ENTETE = {
@@ -71,6 +73,8 @@ _FIELD_NAMES = (
 _DERNIER_DIVIDENDE_RE = re.compile(r"(\d[\d ]*(?:,\d+)?|,\d+) (\d{1,2})-([a-zéû]+)\.?-(\d{2})\b")
 # PER, en fin de ligne : le rendement qui le précède se termine, lui, par « % ».
 _PER_RE = re.compile(r"(?:^|[% ])(\d[\d ]*,\d{2})$")
+# Écart admis entre le prix moyen d'une séance et le cours précédent (variation limitée à 7,5 %).
+ECART_PRIX_MOYEN = 0.10
 _CAPITALISATION_RE = re.compile(
     r"Capitalisation boursière \(FCFA\)\(Actions & Droits\) (\d[\d ]*\d) "
     r"(?:-?\d+,\d+ %|Capitalisation)"  # la variation manque certains jours
@@ -186,7 +190,7 @@ def _dernier_dividende(cells: list[str], day: Date) -> tuple[float, datetime] | 
     if (trouve := _DERNIER_DIVIDENDE_RE.search(" ".join(cells))) is None:
         return None
     montant = _to_float(trouve[1])
-    mois = next((i for i, m in enumerate(_MOIS, 1) if m.startswith(trouve[3])), None)
+    mois = next((i for i, m in enumerate(MOIS, 1) if m.startswith(trouve[3])), None)
     if montant is None or mois is None:
         return None
     annee = day.year // 100 * 100 + int(trouve[4])
@@ -229,6 +233,21 @@ def _parse_row(cells: list[str], day: Date) -> StockQuote | None:
         return None
 
 
+def _completer_valeur(quote: StockQuote, dessous: Iterable[dict]) -> StockQuote:
+    """Rend à la valeur transigée ses trois derniers chiffres, imprimés à la ligne du dessous.
+
+    Cela arrive à partir d'un milliard de FCFA. Un nombre du dessous n'est retenu que si la valeur
+    complète correspond au volume échangé.
+    """
+    for mot in dessous:
+        if re.fullmatch(r"\d{3}", mot["text"]):
+            valeur = quote.valeur_transigee * 1000 + int(mot["text"])
+            attendue = quote.volume * quote.cours_precedent
+            if abs(valeur - attendue) <= ECART_PRIX_MOYEN * attendue:
+                return quote.model_copy(update={"valeur_transigee": valeur})
+    return quote
+
+
 def _parse_mention(cells: list[str]) -> tuple[str, SansCours] | None:
     """Ticker d'une action sans cours du jour (suspendue ou non cotée), avec son motif."""
     if not _TICKER_RE.match(cells[0]):
@@ -260,7 +279,8 @@ def lire_actions(pdf_bytes: bytes, day: Date) -> tuple[list[StockQuote], dict[st
                 quote = _parse_row(cells, day)
                 if quote is not None and quote.ticker not in seen:
                     seen.add(quote.ticker)
-                    quotes.append(quote)
+                    dessous = chain.from_iterable(lines.get(key + i, []) for i in (1, 2, 3))
+                    quotes.append(_completer_valeur(quote, dessous))
                     new_on_page += 1
             if quotes and new_on_page == 0:
                 break
@@ -320,7 +340,7 @@ def parse_entete(pdf_bytes: bytes) -> tuple[Date | None, dict[str, float]]:
         texte = pdf.pages[0].extract_text() or ""
     jour = None
     if trouve := _DATE_BULLETIN_RE.search(texte):
-        mois = _MOIS.index(trouve.group(2).lower()) + 1
+        mois = MOIS.index(trouve.group(2).lower()) + 1
         jour = Date(int(trouve.group(3)), mois, int(trouve.group(1)))
     indices: dict[str, float] = {}
     for code, motif in _INDICES_ENTETE.items():

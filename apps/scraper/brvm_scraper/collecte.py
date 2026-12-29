@@ -38,6 +38,7 @@ from .boc import (
     parse_entete,
 )
 from .bonds import BONDS_COLLECTION, parse_bonds
+from .calendrier import charger_fermetures, est_ferme
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
 from .dividendes import noter_operations
 from .fondamentaux import ecart_capitalisation
@@ -357,8 +358,8 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
     -------
     dict
         ``seances`` : bilans des séances collectées ; ``disponibles`` : toutes les séances
-        récentes dont le BOC est rangé ; ``en_attente`` : jours sans bulletin (retard ou jour
-        férié) ; ``refusees`` : bulletins refusés, avec le motif ; ``panne`` : motif si le site
+        récentes dont le BOC est rangé ; ``en_attente`` : jours sans bulletin, hors jours fériés
+        connus ; ``refusees`` : bulletins refusés, avec le motif ; ``panne`` : motif si le site
         de la BRVM n'a pas répondu, sinon None ; ``statuts`` : titres suspendus, repris, radiés ou
         admis. Les jours non vérifiés ne sont dans aucune liste.
 
@@ -372,6 +373,7 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
         db = client[MONGO_DB]
         verifier_historique(derniere_collecte(db, cible), cible)
         jours = jours_recents(cible)
+        fermetures = charger_fermetures(db)
         faites = seances_collectees(db, jours) - ({cible} if forcer else set())
 
         objets = ObjectStore()
@@ -385,7 +387,8 @@ def collecter(cible: Date, forcer: bool = False) -> dict[str, Any]:
             try:
                 seances.append(collecter_seance(db, objets, jour, fetch_boc(jour)))
             except BOCUnavailableError:
-                en_attente.append(jour.isoformat())
+                if not est_ferme(jour, fermetures):
+                    en_attente.append(jour.isoformat())
             except SiteBRVMError as exc:
                 logger.warning("Site de la BRVM, BOC du %s : %s", jour, exc)
                 pannes.append(str(exc))

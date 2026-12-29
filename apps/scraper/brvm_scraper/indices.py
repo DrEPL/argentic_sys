@@ -12,7 +12,8 @@ import argparse
 
 import requests
 
-from .backfill import GITHUB_RAW, RAW_PREFIX, fetch_github, parse_ohlcv
+from .backfill import GITHUB_RAW, RAW_PREFIX, fetch_github, parse_ohlcv, ranger_serie
+from .calendrier import charger_fermetures
 from .config import HTTP_HEADERS, HTTP_TIMEOUT_SECONDS
 from .storage import MongoStore, ObjectStore
 
@@ -32,15 +33,17 @@ def discover_index_codes(session: requests.Session | None = None) -> dict[str, s
 
 
 def backfill_indices(store_raw: bool = True, verbose: bool = True) -> dict[str, int]:
-    """Télécharge, archive et upsert les séries d'indices dans ``indices_daily``."""
+    """Télécharge, archive et range les séries d'indices dans ``indices_daily``."""
     session = requests.Session()
     codes = discover_index_codes(session)
     if verbose:
         print(f"{len(codes)} indices : {', '.join(codes)}")
 
     mongo = MongoStore(collection=INDICES_COLLECTION)
+    fermetures = charger_fermetures(mongo.collection.database)
     objects = ObjectStore() if store_raw else None
     total_points = 0
+    total_ecartes = 0
     ok_indices = 0
 
     for code, path in codes.items():
@@ -54,21 +57,28 @@ def backfill_indices(store_raw: bool = True, verbose: bool = True) -> dict[str, 
             key = objects.save_object(f"{RAW_PREFIX}/{code}.daily.csv", blob, "text/csv")
             source = objects.source(key)
         bars = parse_ohlcv(blob, code, bas_ouverture_inverses=False)
-        mongo.save_bars(bars, source=source)
-        mongo.delete_stale_bars(bars)
-        total_points += len(bars)
+        if not bars:
+            continue
+        points, ecartes = ranger_serie(mongo, bars, source, fermetures)
+        total_points += points
+        total_ecartes += ecartes
         ok_indices += 1
         if verbose:
-            print(f"  {code:10s} {len(bars):5d} points", flush=True)
+            print(f"  {code:10s} {points:5d} points, {ecartes} écartés", flush=True)
 
     total_in_db = mongo.count()
     mongo.close()
     if verbose:
         print(
-            f"\n{ok_indices} indices, {total_points} points "
+            f"\n{ok_indices} indices, {total_points} points gardés, {total_ecartes} écartés "
             f"(total {INDICES_COLLECTION} : {total_in_db})."
         )
-    return {"indices": ok_indices, "points": total_points, "total": total_in_db}
+    return {
+        "indices": ok_indices,
+        "points": total_points,
+        "ecartes": total_ecartes,
+        "total": total_in_db,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:

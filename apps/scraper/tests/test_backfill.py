@@ -1,10 +1,13 @@
-"""Tests unitaires du parseur OHLCV (backfill), sans réseau ni base."""
+"""Tests du backfill : parseur OHLCV et rangement d'une série (MongoDB requis)."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
-from brvm_scraper.backfill import parse_ohlcv
+from brvm_scraper import DailyBar, MongoStore
+from brvm_scraper.backfill import parse_ohlcv, ranger_serie
+
+from .test_storage import needs_mongo
 
 HEADER = "\ufeffDate;Clôture;Plus bas;Plus haut;Ouverture;Volume Titres;Volume FCFA;Variation %\n"
 
@@ -40,7 +43,6 @@ def test_parse_ohlcv_ignore_lignes_invalides() -> None:
         _csv(
             "BADDATE;1;1;1;1;1;1;0.00%",  # date invalide
             "20/07/2026;0;0;0;0;10;0;0.00%",  # cours nul, rejeté par le modèle
-            "21/07/2026;120;100;110;90;10;1;0.00%",  # clôture au-dessus du plus haut
             "22/07/2026;105",  # ligne tronquée
             "23/07/2026;105;105;105;105;-;0;0.00%",  # sans échange
         ),
@@ -48,3 +50,42 @@ def test_parse_ohlcv_ignore_lignes_invalides() -> None:
     )
     assert [b.date for b in bars] == [date(2026, 7, 23)]
     assert bars[0].volume == 0
+
+
+@needs_mongo
+def test_serie_rangee_sans_ses_barres_douteuses() -> None:
+    def doc(annee: int, jour: int, cloture: float, haut: float, cle: str) -> dict:
+        cours = {"open": cloture, "high": haut, "low": cloture, "close": cloture, "volume": 5.0}
+        date_ = datetime(annee, 1, jour)
+        return {"ticker": "TEST", "date": date_, "source": {"key": cle}, **cours}
+
+    def barre(jour: int, cours: float) -> DailyBar:
+        valeurs = dict.fromkeys(("open", "high", "low", "close"), cours)
+        return DailyBar(date=date(2026, 1, jour), ticker="TEST", volume=10, **valeurs)
+
+    mongo = MongoStore(db_name="brvm_test_backfill", collection="ohlcv_daily")
+    db = mongo.collection.database
+    db.client.drop_database(db.name)
+    mongo.collection.insert_many(
+        [
+            doc(2002, 7, 125, 116, "github/ancien.csv"),  # hors fourchette
+            doc(2002, 8, 116, 116, "github/ancien.csv"),
+            doc(2026, 7, 101, 101, "github/harzat/test.csv"),  # absente de la nouvelle série
+            doc(2026, 9, 104, 104, "boc/20260109.pdf"),
+        ]
+    )
+    serie = [barre(1, 100), barre(5, 100), barre(6, 900), barre(8, 102), barre(9, 103)]
+    source = {"key": "github/harzat/test.csv"}
+    for attendu in ((4, 3), (4, 2)):  # l'ancienne barre fausse n'est plus là au second passage
+        assert ranger_serie(mongo, serie, source, set()) == attendu
+        restantes = mongo.collection.find({}, sort=[("date", 1)])
+        # Le 09/01, le cours du BOC est gardé.
+        assert [b["close"] for b in restantes] == [116, 100, 102, 104]
+        journal = db["lignes_ecartees"].find({}, sort=[("date", 1)])
+        assert [(r["motif"], r["close"], r["source"]["key"]) for r in journal] == [
+            ("hors_fourchette", 125, "github/ancien.csv"),
+            ("jour_ferie", 100, "github/harzat/test.csv"),
+            ("pointe_isolee", 900, "github/harzat/test.csv"),
+        ]
+    db.client.drop_database(db.name)
+    mongo.close()

@@ -5,6 +5,59 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-29 : Barres douteuses écartées des séries et journalisées
+
+**Décision** (F01-04) : à chaque backfill, les cours et les indices passent trois contrôles avant
+d'être rangés. Une barre écartée n'est ni corrigée, ni estimée. Elle va dans la nouvelle collection
+`lignes_ecartees`, avec son motif, ses valeurs et sa source.
+
+| Motif | Règle | Cas trouvés le 29/12/2026 |
+|---|---|---|
+| `jour_ferie` | la BRVM n'a pas tenu de séance ce jour-là | 248 barres d'actions sur 20 jours, 825 points d'indices sur 126 jours |
+| `hors_fourchette` | ouverture ou clôture hors du plus bas et du plus haut | 1 barre : Abidjan Catering, 02/08/2002 |
+| `pointe_isolee` | saut de plus de 25 %, puis retour à 10 % près du cours d'avant en 5 séances au plus | aucun |
+
+La source retire déjà les pointes et la plupart des jours fériés. Il lui restait des jours fériés où
+elle répète la séance précédente, surtout de 2015 à 2017. La règle des pointes sert surtout à se
+protéger d'une erreur future.
+
+**Jours fériés** (`calendrier.py`) :
+- Dates fixes, et fêtes calculées à partir de Pâques.
+- Autres dates lues dans le titre des avis de la BRVM (« Rappel, mardi 25 août 2026, jour férié »).
+  L'année est la plus proche de la publication, car un avis de 2023 porte l'année 2022.
+- 19 dates sans avis daté (fêtes musulmanes, victoires à la CAN), inscrites dans
+  `FERIES_CONSTATES` : la source y répète la séance précédente, indices compris.
+
+**Copie exacte de la veille** : la règle s'applique à une séance entière. La source la contrôle pour
+l'historique, et la collecte refuse un bulletin identique au précédent. Deux séances identiques
+restent possibles pour un seul titre : ces barres sont gardées.
+
+**Le BOC fait foi** : ces contrôles ne retirent jamais une barre venue du BOC, qui a les siens dans
+`collecte.py`. Le backfill des indices garde maintenant les points du BOC, comme celui des cours.
+Un jour férié connu n'est plus compté comme un bulletin en retard : l'alerte des 5 jours ne concerne
+plus que les vrais retards et les fermetures non annoncées.
+
+**Correction de `boc.py`** : à partir d'un milliard de FCFA, le bulletin imprime les trois derniers
+chiffres de la valeur échangée à la ligne du dessous. Elle était donc enregistrée 1 000 fois trop
+petite. Le nombre du dessous est repris si la valeur complète correspond au volume échangé. Cinq
+cotations de 2026 sont concernées : Ecobank CI (07/07) et SONATEL (14/07, 15/07, 14/12 et 18/12).
+
+**Limites** :
+- Une fête sans avis daté doit être ajoutée à la main dans `FERIES_CONSTATES`.
+- Lors de 31 séances de 2012 à 2025, la source a un point d'indice mais aucun cours d'action.
+  Rien n'est inventé pour combler ces trous.
+- Le 01/11/2022, jour férié, six indices de la source changent de valeur alors que leur point du 31/10
+  répète celui du 28/10 : la séance du 31/10 semble datée un jour trop tard. Le point est écarté comme
+  les autres, sans être déplacé. Il reste dans `lignes_ecartees`.
+- ETI et PALMCI (17/07/2015) et SETAO (12/09/2016) n'ont pas de barre à la séance qui précède le jour
+  férié. La barre écartée en est peut-être la seule trace.
+- Les anciennes barres (avant novembre 2006 pour la plupart) ne peuvent pas être comparées à un
+  bulletin.
+
+**Décideurs** : Nick (29/12/2026) pour le périmètre, seuils proposés à sa relecture.
+
+---
+
 ## 2026-12-29 : Fractionnements, attributions gratuites et droits ajustés d'après les avis
 
 **Décision** (F01-07) : `operations.py` lit les opérations sur titre dans les avis officiels

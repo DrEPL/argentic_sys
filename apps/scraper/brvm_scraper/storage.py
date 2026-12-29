@@ -78,21 +78,16 @@ class MongoStore:
         return {"inserted": result.upserted_count, "updated": result.modified_count}
 
     def delete_stale_bars(self, bars: list[DailyBar]) -> int:
-        """Supprime les barres d'un titre absentes de ``bars``, sur la période couverte.
+        """Supprime les barres d'un titre absentes de ``bars``, sauf celles du BOC.
 
-        Évite de mélanger deux sources (séances écartées, cours non ajustés). Les barres
-        antérieures à la première séance de ``bars`` et celles du BOC sont conservées. Retourne le
-        nombre supprimé.
+        Évite de mélanger deux sources (séances écartées, cours non ajustés). Retourne le nombre
+        supprimé.
         """
         if not bars:
             return 0
         dates = [datetime(b.date.year, b.date.month, b.date.day) for b in bars]
         result = self.collection.delete_many(
-            {
-                "ticker": bars[0].ticker,
-                "date": {"$gte": min(dates), "$nin": dates},
-                "$nor": [DU_BOC],
-            }
+            {"ticker": bars[0].ticker, "date": {"$nin": dates}, "$nor": [DU_BOC]}
         )
         return result.deleted_count
 

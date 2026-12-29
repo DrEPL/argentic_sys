@@ -50,7 +50,7 @@ CLE_VERROU = "brvm:batch_du_soir:verrou"
 DUREE_VERROU = 2 * 3600  # secondes ; ne sert que si le worker meurt sans libérer le verrou
 DELAI_COLLECTE = 25 * 60  # rattrapage compris, avec 10 s d'attente entre deux requêtes BRVM
 DELAI_CALCUL = 6 * 60
-RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou jour férié)
+RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou fermeture non annoncée)
 CLE_PANNE = "panne_brvm:"
 MESSAGE_FRAGILE = f"données devenues peu fiables (score sous {fiabilite.SEUIL_FRAGILE})"
 MESSAGES_SERIE = {
@@ -192,7 +192,7 @@ async def _suivre_retards(
         precedent = await asyncio.to_thread(runs.find_one, {"_id": jour}) or {}
         tardif = (date.fromisoformat(cible) - date.fromisoformat(jour)).days >= RETARD_ALERTE
         if tardif and not precedent.get("retard_signale"):
-            message = "bulletin toujours introuvable (jour férié ou retard anormal)"
+            message = "bulletin toujours introuvable (retard anormal ou fermeture non annoncée)"
             await asyncio.to_thread(alertes.deposer, boite, jour, message)
         await _noter(runs, jour, statut="boc_absent", erreur=None, retard_signale=tardif)
 

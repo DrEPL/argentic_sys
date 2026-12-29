@@ -89,6 +89,50 @@ def test_mention_de_valeur_theorique() -> None:
     assert (quote.cloture, quote.cours_reference, quote.variation_annee_pct) == (43850, 4385, 67.88)
 
 
+# ECOBANK, bulletin du 07/07/2026 : la valeur s'imprime « 1 590 670 », puis « 700 » dessous.
+@pytest.mark.parametrize(
+    ("volume", "valeur"),
+    [(102_038, 1_590_670_700), (102, 1_590_670)],  # 102 titres : le « 700 » ne serait pas la suite
+)
+def test_valeur_d_un_milliard_sur_deux_lignes(
+    monkeypatch: pytest.MonkeyPatch, volume: int, valeur: int
+) -> None:
+    cellules = [
+        (37.6, "ECOC"),
+        (67.6, "ECOBANK"),
+        (171.0, "16 500"),
+        (198.7, "17 200"),
+        (226.7, "16 640"),
+        (262.7, "0,85 %"),
+        (294.5, str(volume)),
+        (329.0, "1 590 670"),
+        (376.3, "16 640"),
+        (427.8, "4,00 %"),
+    ]
+    mots = [{"text": t, "x0": x, "x1": x + 15, "top": 239.0} for x, t in cellules]
+    mots += [
+        {"text": "FIN", "x0": 20.6, "x1": 29.2, "top": 246.0},
+        {"text": "700", "x0": 347.0, "x1": 356.4, "top": 246.0},
+    ]
+
+    class Page:
+        def extract_words(self) -> list[dict]:
+            return mots
+
+    class Pdf:
+        pages = [Page()]
+
+        def __enter__(self) -> Pdf:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+    monkeypatch.setattr(boc.pdfplumber, "open", lambda flux: Pdf())
+    (quote,) = parse_actions(b"", SEANCE)
+    assert (quote.volume, quote.valeur_transigee) == (volume, valeur)
+
+
 # En perte, la ligne s'arrête au cours de référence.
 @pytest.mark.parametrize(("fin", "per"), [("|14,67", 14.67), ("", None)])
 def test_titre_cote_depuis_moins_d_un_an(fin: str, per: float | None) -> None:

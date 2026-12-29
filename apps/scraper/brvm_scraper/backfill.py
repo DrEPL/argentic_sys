@@ -8,7 +8,10 @@ référence de lignage.
 Défauts de la source corrigés à l'ingestion (voir DECISIONS.md) :
 - « Plus bas » et « Ouverture » inversés sur les lignes d'actions à variation en point décimal ;
 - opérations sur titre que la source n'a pas répercutées sur les cours ou les volumes antérieurs,
-  d'après les avis de la BRVM (``operations.py``). Les avis doivent donc être chargés avant.
+  d'après les avis de la BRVM (``operations.py``) ;
+- séances répétées un jour férié, cours hors fourchette et pointes isolées : barres écartées et
+  journalisées dans ``lignes_ecartees`` (``validation.py``, ``calendrier.py``).
+Les avis doivent être chargés avant : ils donnent les opérations et les jours fériés.
 
 Usage : ``python -m brvm_scraper.backfill [--tickers SNTS ...] [--limit N] [--no-raw]``
 """
@@ -18,13 +21,17 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import logging
+from datetime import date as Date
 from datetime import datetime
+from typing import Any
 
 import requests
 from pydantic import ValidationError
-from pymongo import DESCENDING
+from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 
+from .calendrier import charger_fermetures, est_ferme
 from .config import HTTP_HEADERS, HTTP_TIMEOUT_SECONDS
 from .models import DailyBar
 from .operations import (
@@ -36,6 +43,9 @@ from .operations import (
     explique,
 )
 from .storage import DU_BOC, MongoStore, ObjectStore
+from .validation import ecarter, journaliser_rejets
+
+logger = logging.getLogger(__name__)
 
 GITHUB_RAW = "https://raw.githubusercontent.com/harzat/brvm-data-public/main"
 # Préfixe MinIO distinct de l'ancien dépôt (``github/``), dont les archives sont conservées.
@@ -81,8 +91,7 @@ def parse_ohlcv(
 
     ``bas_ouverture_inverses`` : corrige l'inversion des colonnes « Plus bas » et
     « Ouverture » des actions. À désactiver pour les indices, qui n'ont pas ce défaut.
-    Les lignes illisibles, ou dont l'ouverture ou la clôture sort de la fourchette
-    haut-bas, sont ignorées.
+    Les lignes illisibles sont ignorées, avec un avertissement.
     """
     bars: list[DailyBar] = []
     reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig")), delimiter=";")
@@ -102,9 +111,9 @@ def parse_ohlcv(
                 volume=_number(volume) if volume not in ("", "-") else 0.0,
             )
         except (ValueError, KeyError, AttributeError, TypeError, ValidationError):
+            logger.warning("%s : ligne illisible, ignorée : %s", ticker, row)
             continue
-        if bar.low <= min(bar.open, bar.close) and max(bar.open, bar.close) <= bar.high:
-            bars.append(bar)
+        bars.append(bar)
     return bars
 
 
@@ -127,24 +136,48 @@ def _raccorder(db: Database, bars: list[DailyBar], operations: list[Operation]) 
             return
 
 
+def ranger_serie(
+    mongo: MongoStore, bars: list[DailyBar], source: dict[str, Any] | None, fermetures: set[Date]
+) -> tuple[int, int]:
+    """Remplace la série d'un titre ou d'un indice, sans ses barres douteuses.
+
+    Les barres du BOC, qui fait foi, sont gardées. Celles d'avant la première séance de la source,
+    venues de l'ancien dépôt, le sont aussi si elles passent les mêmes contrôles
+    (``validation.ecarter``). Retourne le nombre de barres gardées et le nombre d'écartées.
+    """
+    ticker, debut = bars[0].ticker, bars[0].date
+    avant = {"$lt": datetime(debut.year, debut.month, debut.day)}
+    filtre = {"ticker": ticker, "date": avant, "$nor": [DU_BOC]}
+    docs = list(mongo.collection.find(filtre, sort=[("date", ASCENDING)]))
+    anciennes = [DailyBar.model_validate(d | {"date": d["date"].date()}) for d in docs]
+    sources = {b.date: source for b in bars} | {d["date"].date(): d.get("source") for d in docs}
+
+    gardees, rejets = ecarter(anciennes + bars, lambda jour: est_ferme(jour, fermetures))
+    journaliser_rejets(mongo.collection.database, rejets, sources)
+    du_boc = {d.date() for d in mongo.collection.distinct("date", {"ticker": ticker, **DU_BOC})}
+    nouvelles = [b for b in gardees if b.date >= debut and b.date not in du_boc]
+    mongo.save_bars(nouvelles, source=source)
+    mongo.delete_stale_bars(gardees)
+    return len(gardees), len(rejets)
+
+
 def backfill(
     tickers: list[str] | None = None,
     limit: int | None = None,
     store_raw: bool = True,
     verbose: bool = True,
 ) -> dict[str, int]:
-    """Télécharge, archive le CSV brut, parse, ajuste et remplace la série dans ohlcv_daily.
-
-    Les barres venues du BOC, qui fait foi, sont gardées.
-    """
+    """Télécharge, archive le CSV brut, parse, ajuste et range la série dans ohlcv_daily."""
     session = requests.Session()
     registre = discover_tickers(session)
     selection = (tickers or sorted(registre))[:limit]
     mongo = MongoStore(collection=OHLCV_COLLECTION)
     db = mongo.collection.database
     operations = charger_operations(db)
+    fermetures = charger_fermetures(db)
     objects = ObjectStore() if store_raw else None
     total_bars = 0
+    total_ecartees = 0
     ok_tickers = 0
 
     for ticker in selection:
@@ -161,24 +194,27 @@ def backfill(
         bars = ajuster(parse_ohlcv(blob, ticker), operations.get(ticker, []))
         if not bars:
             continue
-        du_boc = mongo.collection.distinct("date", {"ticker": ticker, **DU_BOC})
-        connues = {d.date() for d in du_boc}
-        mongo.save_bars([b for b in bars if b.date not in connues], source=source)
         _raccorder(db, bars, operations.get(ticker, []))
-        obsoletes = mongo.delete_stale_bars(bars)
-        total_bars += len(bars)
+        gardees, ecartees = ranger_serie(mongo, bars, source, fermetures)
+        total_bars += gardees
+        total_ecartees += ecartees
         ok_tickers += 1
         if verbose:
-            print(f"  {ticker:6s} {len(bars):5d} barres, {obsoletes} obsolètes", flush=True)
+            print(f"  {ticker:6s} {gardees:5d} barres, {ecartees} écartées", flush=True)
 
     total_in_db = mongo.count()
     mongo.close()
     if verbose:
         print(
-            f"\n{ok_tickers} titres, {total_bars} barres ingérées "
+            f"\n{ok_tickers} titres, {total_bars} barres gardées, {total_ecartees} écartées "
             f"(total collection {OHLCV_COLLECTION} : {total_in_db})."
         )
-    return {"tickers": ok_tickers, "bars": total_bars, "total": total_in_db}
+    return {
+        "tickers": ok_tickers,
+        "bars": total_bars,
+        "ecartees": total_ecartees,
+        "total": total_in_db,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:

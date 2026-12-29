@@ -6,7 +6,7 @@ et utilisent des collections/buckets de test qu'ils nettoient ensuite.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -97,7 +97,10 @@ def test_mongo_supprime_barres_obsoletes() -> None:
     store.collection.delete_many({})
     store.save_bars([bar("TST1", 3), bar("TST1", 5), bar("TST1", 6), bar("TST2", 5)])
 
-    # Nouvelle série de TST1 : le 5 disparaît ; le 3 (antérieur) et TST2 sont conservés.
+    du_boc = {"source": {"key": "boc/20000103.pdf"}}
+    store.collection.update_one({"ticker": "TST1", "date": datetime(2000, 1, 3)}, {"$set": du_boc})
+
+    # Nouvelle série de TST1 : le 5 disparaît ; le 3, lu dans un BOC, et TST2 sont conservés.
     assert store.delete_stale_bars([bar("TST1", 4), bar("TST1", 6)]) == 1
     restantes = {(d["ticker"], d["date"].day) for d in store.collection.find()}
     assert restantes == {("TST1", 3), ("TST1", 6), ("TST2", 5)}

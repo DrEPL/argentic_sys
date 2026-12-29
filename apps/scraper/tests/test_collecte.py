@@ -330,6 +330,30 @@ def test_bulletin_en_retard_repris_plus_tard(db: Database, monkeypatch: pytest.M
 
 
 @needs_mongo
+def test_jour_ferie_n_est_pas_un_bulletin_en_retard(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fetch(jour: date) -> bytes:
+        raise BOCUnavailableError(str(jour))
+
+    module = "brvm_scraper.collecte"
+    monkeypatch.setattr(f"{module}.MONGO_DB", db.name)
+    monkeypatch.setattr(f"{module}.ObjectStore", FauxObjets)
+    monkeypatch.setattr(f"{module}.fetch_boc", fetch)
+    for collection, ticker in (("ohlcv_daily", "TSTA"), ("indices_daily", "BRVMC")):
+        db[collection].insert_one({"ticker": ticker, "date": datetime(2026, 8, 24)})
+    db["corporate_events"].insert_one(
+        {
+            "categorie": "market_closed",
+            "titre": "Avis : Rappel, mardi 25 août 2026, jour férié",
+            "published_at": datetime(2026, 8, 21),
+        }
+    )
+    attendus = [f"2026-08-{j}" for j in (13, 14, 17, 18, 19, 20, 21, 24, 26, 27)]
+    assert collecter(date(2026, 8, 27))["en_attente"] == attendus
+
+
+@needs_mongo
 def test_panne_du_site_arrete_la_recherche(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     demandes = []
 

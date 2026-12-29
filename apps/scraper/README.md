@@ -14,6 +14,7 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Rangement dans **MongoDB** (collection `market_data`, upsert idempotent) et **MinIO** (PDF bruts).
 - ✅ Backfill historique OHLCV 2006→présent (dépôt public `harzat/brvm-data-public`) dans `ohlcv_daily` : 48 titres, inversion bas/ouverture corrigée.
 - ✅ **Opérations sur titre** : cours et volumes ajustés des fractionnements, attributions gratuites, droits de souscription et dividendes exceptionnels, d'après les avis officiels (F01-07).
+- ✅ **Barres douteuses écartées** : jours fériés, cours hors fourchette et pointes isolées sont retirés des séries et gardés dans `lignes_ecartees` avec leur motif (F01-04).
 - ✅ Référentiel `instruments` (ticker → nom) enrichi du capital, du secteur et du **flottant** daté via les fiches sociétés BRVM (45 fiches, souvent anciennes).
 - ✅ **Fondamentaux** dans `fundamentals` : comptes de 5 exercices, bénéfice par action, PER, plus le nombre de titres et le flottant de toute la cote dans `instruments`, contrôlés avec le BOC (F01-10).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
@@ -46,7 +47,7 @@ python -m brvm_scraper --date 2026-07-16 --link
 
 # Backfill de l'historique OHLCV (2006->présent) dans ohlcv_daily.
 # Sur la période couverte, remplace les barres issues de l'ancien dépôt, mais garde celles du BOC.
-# À lancer après brvm_scraper.avis : les ajustements viennent des avis officiels.
+# À lancer après brvm_scraper.avis : les ajustements et les jours fériés viennent des avis officiels.
 python -m brvm_scraper.backfill                 # toute la cote (48 titres)
 python -m brvm_scraper.backfill --limit 3       # test rapide (3 titres)
 
@@ -62,7 +63,7 @@ python -m brvm_scraper.fiches
 # Comptes annuels, PER, nombre de titres et flottant (relançable, après fiches)
 python -m brvm_scraper.fondamentaux
 
-# Backfill des indices BRVM (Composite, BRVM-30, sectoriels) dans indices_daily
+# Backfill des indices BRVM (Composite, BRVM-30, sectoriels) dans indices_daily, après les avis
 python -m brvm_scraper.indices
 
 # Historique des suspensions, reprises et admissions depuis les avis BRVM (relançable)
@@ -108,7 +109,8 @@ brvm_scraper/
   config.py       constantes (URL BOC, crawl-delay, connexions Mongo/MinIO)
   models.py       StockQuote + Bond (bulletin BOC) + DailyBar (OHLCV historique)
   boc.py          téléchargement + parsing par coordonnées
-  validation.py   détection d'anomalies (cohérence)
+  validation.py   cohérence des cotations, rejet des barres douteuses -> lignes_ecartees (F01-04)
+  calendrier.py   jours fériés et fermetures de la BRVM
   storage.py      MongoStore (cotations + barres) + ObjectStore (fichiers -> MinIO)
   backfill.py     backfill GitHub 2006->présent -> ohlcv_daily (+ CSV bruts MinIO)
   boc_backfill.py backfill des bulletins BOC (2018->présent) -> market_data
@@ -129,7 +131,7 @@ tests/            pytest + fixture BOC (boc_20260716.pdf)
 Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlcv_daily`
 (série OHLCV historique), `instruments` (référentiel ticker -> nom, nombre de titres, flottant,
 statuts, opérations sur titre), `corporate_events` (avis officiels), `dividends` et `fundamentals` (une fiche par titre et
-par exercice).
+par exercice), `lignes_ecartees` (barres retirées des séries, avec leur motif).
 Voir DECISIONS.md.
 ```
 
