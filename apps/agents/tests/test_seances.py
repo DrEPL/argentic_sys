@@ -1,4 +1,4 @@
-"""Tests du calendrier des séances face à un point d'indice un jour férié (MongoDB requis)."""
+"""Tests des séances en base : jour férié et barre écartée après coup (MongoDB requis)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pymongo.errors import PyMongoError
 
 from brvm_agents.config import MONGO_URI
 from brvm_agents.fiabilite import evaluer_et_stocker
+from brvm_agents.indicateurs import calculer_et_stocker
 from brvm_agents.safety import derniere_seance, noter_et_stocker
 
 NOM_BASE = "brvm_test_seances"
@@ -48,3 +49,29 @@ def test_indice_un_jour_ferie_ne_compte_pas(db: Database) -> None:
     evaluer_et_stocker(db, ferie)
     note = db["data_quality"].find_one({"ticker": "TSTA"})
     assert note is not None and note["penalites"]["dernier_cours_ancien"] == 0
+
+
+@pytest.mark.parametrize("tout", [True, False])
+def test_indicateurs_d_une_barre_ecartee_supprimes(db: Database, tout: bool) -> None:
+    jours = [j.to_pydatetime() for j in pd.bdate_range(end="2026-12-24", periods=60)]
+    barres = [
+        {
+            "ticker": t,
+            "date": j,
+            **dict.fromkeys(("high", "low", "close"), 100.0 + i % 7),
+            "volume": 10.0,
+        }
+        for t in ("TSTA", "TSTB")
+        for i, j in enumerate(jours)
+    ]
+    db["ohlcv_daily"].insert_many(barres)
+    calculer_et_stocker(db)
+    ecartees = {"ticker": "TSTA", "date": {"$in": [jours[3], jours[-1]]}}
+    db["ohlcv_daily"].delete_many(ecartees)
+
+    # Jusqu'à l'avant-dernière séance, la ligne du dernier jour n'est pas jugée.
+    calculer_et_stocker(db, jours[-2], tout)
+    assert db["indicators"].distinct("date", ecartees) == [jours[-1]]
+    calculer_et_stocker(db, tout=tout)
+    assert db["indicators"].count_documents(ecartees) == 0
+    assert db["indicators"].count_documents({}) == 2 * len(jours) - 2

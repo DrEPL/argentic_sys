@@ -42,7 +42,7 @@ python -m brvm_agents.batch --date 2026-12-24
 taskiq worker brvm_agents.batch:broker --workers 1
 taskiq scheduler brvm_agents.batch:scheduler
 
-# Recalculer les indicateurs sur tout l'historique (après un backfill)
+# Recalculer les indicateurs sur tout l'historique (après un backfill), sans ceux des barres écartées
 python -m brvm_agents.indicateurs
 ```
 

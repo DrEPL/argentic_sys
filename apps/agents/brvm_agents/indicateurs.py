@@ -140,7 +140,8 @@ def calculer_et_stocker(db: Database, seance: datetime | None = None, tout: bool
     """Calcule et range les indicateurs de tous les titres jusqu'à ``seance``.
 
     Seules les dernières séances sont réécrites, sauf pour un titre encore sans indicateurs
-    ou si ``tout`` est vrai. Retourne le nombre de lignes écrites.
+    ou si ``tout`` est vrai. Les lignes dont la barre n'existe plus sont supprimées. Retourne le
+    nombre de lignes écrites.
     """
     collection = db[COLLECTION]
     collection.create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
@@ -163,6 +164,10 @@ def calculer_et_stocker(db: Database, seance: datetime | None = None, tout: bool
         ]
         for debut in range(0, len(ops), _LOT):
             collection.bulk_write(ops[debut : debut + _LOT], ordered=False)
+        dates: dict[str, Any] = {"$nin": [j.to_pydatetime() for j in df.index]}
+        if seance is not None:
+            dates["$lte"] = seance  # les séances suivantes n'ont pas été relues
+        collection.delete_many({"ticker": ticker, "date": dates})
         ecrites += len(ops)
     return ecrites
 

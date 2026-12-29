@@ -37,6 +37,9 @@ restent possibles pour un seul titre : ces barres sont gardées.
 Un jour férié connu n'est plus compté comme un bulletin en retard : l'alerte des 5 jours ne concerne
 plus que les vrais retards et les fermetures non annoncées.
 
+**Indicateurs** : leur calcul supprime désormais les lignes dont la barre n'existe plus. Sans cela,
+celles des barres écartées restaient dans `indicators`.
+
 **Correction de `boc.py`** : à partir d'un milliard de FCFA, le bulletin imprime les trois derniers
 chiffres de la valeur échangée à la ligne du dessous. Elle était donc enregistrée 1 000 fois trop
 petite. Le nombre du dessous est repris si la valeur complète correspond au volume échangé. Cinq
