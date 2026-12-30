@@ -162,6 +162,17 @@ def test_retard_signale_une_seule_fois_apres_cinq_jours(banc: Banc) -> None:
     assert banc.alertes() == ["2026-07-10"]
 
 
+def test_retard_fini_avant_l_envoi_non_signale(banc: Banc) -> None:
+    banc.jouer([], en_attente=("2026-07-08", "2026-07-09", "2026-07-10"))
+    banc.boite.docs[batch.CLE_RETARD + "2026-07-08"]["envoyee"] = True
+    banc.jouer(["2026-07-08", "2026-07-09"], refusees={"2026-07-10": "date imprimée fausse"})
+    # Une alerte envoyée reste dans l'historique ; un bulletin refusé a sa propre alerte.
+    assert [(d["seance"], d["message"][:16]) for d in banc.boite.docs.values()] == [
+        ("2026-07-08", "bulletin toujour"),
+        ("2026-07-10", "date imprimée fa"),
+    ]
+
+
 def test_panne_du_site_signalee_le_jour_meme_une_fois(banc: Banc) -> None:
     for _ in range(2):
         assert banc.jouer([], site="code HTTP 503")["statut"] == "panne_source"

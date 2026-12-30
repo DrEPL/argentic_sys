@@ -58,7 +58,8 @@ avis connu, quand un dividende annoncé dans le bulletin n'a pas pu être rangé
 notation doit être lu à la main, quand la capitalisation du bulletin ne correspond plus aux nombres
 de titres en base, et quand un jeu de données prend du retard ou devient incomplet. Un seul email par
 passage regroupe les alertes. Elles sont gardées dans `alertes_internes` : un email qui ne part pas
-est renvoyé au passage suivant.
+est renvoyé au passage suivant. L'alerte d'une panne du site ou d'un bulletin introuvable est retirée
+si le problème se règle avant l'envoi.
 
 Renseigner `SMTP_USER` et `SMTP_PASSWORD` dans `.env` (voir `.env.example`), puis :
 

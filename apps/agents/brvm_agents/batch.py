@@ -53,6 +53,7 @@ DELAI_COLLECTE = 25 * 60  # rattrapage compris, avec 10 s d'attente entre deux r
 DELAI_CALCUL = 6 * 60
 RETARD_ALERTE = 5  # jours sans bulletin avant d'alerter (retard anormal ou fermeture non annoncée)
 CLE_PANNE = "panne_brvm:"
+CLE_RETARD = "retard:"
 MESSAGE_FRAGILE = f"données devenues peu fiables (score sous {fiabilite.SEUIL_FRAGILE})"
 MESSAGES_SERIE = {
     "rupture_de_serie": "fractionnement probable, série de cours non prolongée",
@@ -209,16 +210,19 @@ async def _signaler_titres(
 
 
 async def _suivre_retards(
-    runs: Collection, boite: Collection, en_attente: list[str], cible: str
+    runs: Collection, boite: Collection, collecte: dict[str, Any], cible: str
 ) -> None:
-    """Note les jours sans bulletin et alerte, une fois, quand l'attente devient anormale."""
-    for jour in en_attente:
-        precedent = await asyncio.to_thread(runs.find_one, {"_id": jour}) or {}
-        tardif = (date.fromisoformat(cible) - date.fromisoformat(jour)).days >= RETARD_ALERTE
-        if tardif and not precedent.get("retard_signale"):
+    """Note les jours sans bulletin et alerte, une fois, quand l'attente devient anormale.
+
+    L'alerte est retirée si le bulletin arrive avant qu'elle soit envoyée.
+    """
+    for jour in (*collecte["disponibles"], *collecte["refusees"]):
+        await asyncio.to_thread(alertes.retirer, boite, CLE_RETARD + jour)
+    for jour in collecte["en_attente"]:
+        if (date.fromisoformat(cible) - date.fromisoformat(jour)).days >= RETARD_ALERTE:
             message = "bulletin toujours introuvable (retard anormal ou fermeture non annoncée)"
-            await asyncio.to_thread(alertes.deposer, boite, jour, message)
-        await _noter(runs, jour, statut="boc_absent", erreur=None, retard_signale=tardif)
+            await asyncio.to_thread(alertes.deposer, boite, jour, message, CLE_RETARD + jour)
+        await _noter(runs, jour, statut="boc_absent", erreur=None)
 
 
 async def _enchainer(
@@ -230,7 +234,7 @@ async def _enchainer(
         collecte = await lancer(etape_collecte, DELAI_COLLECTE, cible, forcer)
         bilan["collecte"] = collecte
         await _signaler_panne(boite, cible, collecte["panne"])
-        await _suivre_retards(runs, boite, collecte["en_attente"], cible)
+        await _suivre_retards(runs, boite, collecte, cible)
         for jour, motif in collecte["refusees"].items():
             await _signaler_echec(runs, boite, jour, motif)
         for s in collecte["seances"]:

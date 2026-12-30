@@ -5,6 +5,19 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-30 : Alerte de bulletin introuvable retirée quand il arrive
+
+**Décision** (F04-07) : si un bulletin en retard arrive avant l'envoi de l'email, son alerte est
+retirée. C'était déjà le cas pour une panne du site. Une alerte déjà envoyée reste dans l'historique,
+et un bulletin refusé garde la sienne.
+
+**Constat** : le bulletin du 23/12/2026 est arrivé le 30/12. Son alerte, déposée le 28/12, serait
+partie à tort avec le premier email. Elle a été supprimée de la base.
+
+**Décideurs** : Nick (30/12/2026).
+
+---
+
 ## 2026-12-30 : Note des comptes, comparée à la médiane du secteur
 
 **Décision** (CDC §2.2.3) : `comptes.py` donne à chaque société une note de 0 à 100, tirée de ses
