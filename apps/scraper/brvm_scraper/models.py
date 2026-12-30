@@ -44,21 +44,33 @@ class StockQuote(BaseModel):
 class Bond(BaseModel):
     """Fiche obligataire d'une séance (Bulletin Officiel de la Cote, pages obligations).
 
-    Le taux de coupon et l'année d'échéance sont extraits du titre
-    (« ETAT DU MALI 6,20 % 2022-2029 »). Le rating (Bloomfield/WARA) n'est pas dans le BOC ;
-    la duration se calcule ensuite depuis ces champs (voir DECISIONS.md).
+    Le taux et l'année d'échéance viennent du titre (« ETAT DU MALI 6,20 % 2022-2029 »). La date
+    d'échéance, le rendement et la duration sont calculés dans ``rendement.py``.
     """
 
     date: Date
     code: str
     titre: str
-    type: str | None = None  # souveraine / classique / entreprise / fctc
+    type: str | None = None  # souveraine / institution / entreprise / fctc / sukuk / convertible
+    emetteur: str | None = None  # clé de la collection `notations`
     taux_coupon_pct: float | None = None
     maturite: int | None = None  # année d'échéance
-    valeur_nominale: float | None = None
+    valeur_nominale: float | None = None  # capital restant dû par titre
+    cours_reference: float | None = None  # dernier cours connu, parfois ancien
+    cours_jour: float | None = None  # None si le titre n'a pas été échangé
+    mention: str | None = None  # non_cote / suspendu
+    volume: float | None = None
+    valeur_transigee: float | None = None
+    coupon_couru: float | None = None
+    ex_coupon: bool = False  # le prochain coupon reste au vendeur
     periode: str | None = None  # A (annuel) / S (semestriel) / T (trimestriel)
-    prochain_coupon: str | None = None  # date brute (ex. « 9-déc.-26 »)
-    amortissement: str | None = None  # AC / ACD
+    coupon_net: float | None = None
+    prochain_coupon: Date | None = None
+    amortissement: str | None = None  # IF / AC / ACD / AD
+    echeance: Date | None = None
+    rendement_pct: float | None = None  # taux actuariel annuel, avant impôt
+    duration: float | None = None  # Macaulay, en années
+    duration_modifiee: float | None = None  # baisse du prix en % pour 1 point de rendement
 
 
 class DailyBar(BaseModel):

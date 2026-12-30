@@ -14,11 +14,11 @@ rate limiting, plans SaaS.
 |---|---|---|
 | GET | `/health` | État + volumétrie des collections |
 | GET | `/stocks?date=&secteur=` | Actions + Safety Score et statut de cotation, classées, titres radiés exclus ; filtres date (état au JJ) et secteur |
-| GET | `/stocks/{ticker}?days=N` | Fiche : score, métriques de risque, historique récent, suspensions et reprises, opérations sur titre |
+| GET | `/stocks/{ticker}?days=N` | Fiche : score, métriques de risque, historique récent, suspensions et reprises, opérations sur titre, notations |
 | GET | `/stocks/{ticker}/history?days=N` | Historique OHLCV |
 | GET | `/stocks/{ticker}/scores` | Courbe de sûreté (score au fil des calculs) |
-| GET | `/bonds?date=&type=` | Obligations d'une séance ; filtres date et type (souveraine/entreprise/fctc) |
-| GET | `/bonds/{code}` | Détail d'une obligation |
+| GET | `/bonds?date=&type=` | Obligations d'une séance : échéance, cours, rendement, duration ; filtres date et type (souveraine, institution, entreprise, fctc, sukuk, convertible) |
+| GET | `/bonds/{code}` | Détail d'une obligation et notes de son émetteur |
 | GET | `/indices` | Indices BRVM + dernier niveau |
 | GET | `/indices/{code}/history?days=N` | Historique d'un indice |
 | GET | `/market` | Résumé marché : indices + plus fortes hausses/baisses |

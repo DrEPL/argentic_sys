@@ -2,8 +2,8 @@
 
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
 indicateurs, fiabilité et Safety Score. Le Prédicteur et le Sentiment s'ajouteront à ``ETAPES``.
-Les avis officiels, les dividendes et les fondamentaux sont mis à jour en dernier, une fois les
-scores publiés.
+Les avis officiels, les dividendes, les notations et les fondamentaux sont mis à jour en dernier,
+une fois les scores publiés.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 
-from brvm_scraper import avis, fondamentaux
+from brvm_scraper import avis, fondamentaux, notations
 from brvm_scraper.collecte import collecter
 from brvm_scraper.storage import ObjectStore
 from pymongo import MongoClient
@@ -118,6 +118,13 @@ def etape_avis() -> dict[str, Any]:
         return avis.mettre_a_jour(db, ObjectStore())
 
 
+@broker.task(task_name="batch.notations")
+def etape_notations() -> list[str]:
+    """Notations des émetteurs. Retourne les avis à lire à la main."""
+    with _base() as db:
+        return notations.actualiser(db)
+
+
 @broker.task(task_name="batch.fondamentaux")
 def etape_fondamentaux() -> dict[str, Any]:
     """Comptes annuels, PER, nombre de titres et flottant. Aucun score n'en dépend encore."""
@@ -134,6 +141,7 @@ ETAPES: list[tuple[str, Etape]] = [
 # Données de référence, mises à jour après les scores : leur échec ne bloque rien.
 REFERENCES: list[tuple[str, Etape]] = [
     ("avis et dividendes", etape_avis),
+    ("notations", etape_notations),  # après les avis, qui signalent les nouvelles notes
     ("fondamentaux", etape_fondamentaux),
 ]
 
@@ -267,6 +275,9 @@ async def _suivre_references(boite: Collection, cible: str, lancer: Lanceur) -> 
             message = f"{sujet} : mise à jour impossible, {exc or type(exc).__name__}"
             await asyncio.to_thread(alertes.deposer, boite, cible, message, f"{sujet}:{cible}")
             bilans[sujet] = None
+    for document in bilans["notations"] or []:
+        message = f"avis de notation à ajouter à notations.csv : {document}"
+        await asyncio.to_thread(alertes.deposer, boite, cible, message, f"notation:{document}")
     return bilans
 
 

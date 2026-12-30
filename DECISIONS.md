@@ -5,6 +5,76 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-29 : Obligations, échéancier reconstitué, rendement, duration et notations
+
+**Décision** (F01-05) : `bonds.py` lit maintenant toutes les colonnes du tableau des obligations.
+`rendement.py` en déduit la date d'échéance, le rendement actuariel et la duration. `notations.py`
+range les notes des États, des institutions et des sociétés dans la nouvelle collection `notations`.
+
+**Lecture du bulletin** : le tableau est lu à la position de ses filets, avec les lignes de titre
+coupées en deux. L'ancienne lecture perdait l'année d'échéance de 69 obligations sur 211 et le taux de
+24, classait les emprunts de la BIDC et de la CRRH parmi les emprunts d'État, et ne voyait pas les
+trois obligations de Fidelis Finance, dont le code a sept lettres. Le cours, la mention « NC » ou
+« SP », le volume, le coupon couru et le coupon net sont maintenant gardés.
+
+**Remboursement du capital** : le bulletin écrit AC (amortissement constant) ou ACD (constant différé)
+sans donner le différé. Trois sources permettent de reconstituer le calendrier, de la plus sûre à la
+moins sûre :
+1. Le nominal du bulletin, dès qu'il baisse : le reste est rendu en tranches égales.
+2. La fiche technique du dépositaire central (DC/BR), qui donne l'échéancier de l'emprunt. Une centaine
+   de fiches ont été lues le 29/12/2026. Le différé va de zéro à trois ans : trois ans pour les emprunts
+   du Mali à sept ans ou plus, un an pour ceux du Sénégal à cinq ans. Six FCTC ont des tranches
+   inégales. Ces cas sont dans `echeances.csv`, colonne `tranches`.
+3. Une règle par défaut, pour les emprunts sans fiche : deux ans de différé, puis une tranche égale à
+   chaque coupon. C'est ce que donnent presque toutes les fiches de la Côte d'Ivoire. Sur 64 bulletins
+   de 2018 à 2026, elle retrouve tous les nominaux suivants de 48 emprunts sur 70, dont 42 des 54 emprunts
+   d'État.
+
+Pour deux FCTC (FEPTC.O2 et O3), la fiche annonce un remboursement sans différé alors que le nominal du
+bulletin montre deux ans de différé. Le bulletin l'emporte.
+
+Beaucoup d'emprunts gardent un nominal de 10 000 FCFA jusqu'à la fin. Ce n'est pas un remboursement
+final : la note d'information du TPCI 2017-2024 précise que l'État rembourse alors une partie des
+titres, un dixième à chaque semestre, sans baisser le nominal. En moyenne, un porteur reçoit les mêmes
+sommes, et le calcul est le même. Les FCTC marqués AC remboursent dès le premier coupon.
+
+**Date d'échéance** : elle vient de l'année du titre et de la date du coupon. Avec deux ou quatre
+coupons par an, plusieurs dates sont possibles : la première cotation donne alors la date d'émission.
+Les fiches du DC/BR ont corrigé dix dates ainsi déduites, par exemple quand l'emprunt a été émis
+l'année suivant celle du titre (Ecobank, Sucrivoire). Les 114 obligations concernées sont dans
+`echeances.csv`, avec l'origine de chaque date.
+Les nouvelles sont datées seules, à leur première apparition dans `bonds`.
+
+**Calcul** : rendement actuariel annuel avant impôt, au cours de référence augmenté du coupon couru.
+Quand le bulletin marque « (*) », le coupon à venir reste au vendeur et n'est pas compté. La duration
+est celle de Macaulay, et la duration modifiée est aussi calculée. Pour le seul emprunt à taux
+variable (TPCI.O77), le coupon annoncé est supposé se répéter.
+
+**Notations** : `notations.csv` est tenu à la main, une ligne par note, avec sa date et sa source. Le
+fichier couvre les 7 États, 37 sociétés cotées et 5 autres émetteurs. Les agences n'ont pas de flux
+libre et les notes des États ne passent pas par la BRVM. Le batch lit ensuite les fiches Bloomfield que
+la BRVM publie pour les sociétés, sans archiver le PDF, et signale par email les avis des autres
+agences, à ajouter au fichier.
+
+**Limites** :
+- Quinze emprunts encore dans leur différé n'ont pas de fiche au DC/BR et suivent la règle par défaut :
+  EOM.O17 et O18, TPBF.O28 à O30, TPBJ.O9 et O10, TPCI.O99 et O100, TPNE.O10, TPTG.O7 et O8, SWAS.O1,
+  FEPTC.O4 à O6. Une année d'écart sur le différé change la duration d'environ cinq mois, et presque pas
+  le rendement d'un titre au pair. Un nouvel emprunt suit aussi la règle, tant que sa fiche n'est pas
+  ajoutée au fichier.
+- La plupart des obligations s'échangent rarement. Le cours de référence peut dater de plusieurs mois et
+  donner un rendement irréaliste, parfois négatif. `mention` vaut `non_cote` quand le titre n'a pas été
+  échangé ce jour-là. À moins de 30 jours de l'échéance, le rendement n'est pas calculé.
+- Les notes des États changent souvent : celle du Sénégal a été abaissée plusieurs fois en 2026. Elles
+  doivent être mises à jour à la main.
+- Bloomfield ne note pas tous les États. Une note en devises ne mesure pas le risque d'un emprunt en
+  FCFA : la colonne `echelle` fait la différence quand la source la donne.
+- Les FCTC n'ont pas de note : celle de la société qui a cédé ses créances ne s'applique pas au fonds.
+
+**Décideurs** : Nick (29/12/2026) pour le périmètre, règle de remboursement proposée à sa relecture.
+
+---
+
 ## 2026-12-29 : Barres douteuses écartées des séries et journalisées
 
 **Décision** (F01-04) : à chaque backfill, les cours et les indices passent trois contrôles avant

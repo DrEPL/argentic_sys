@@ -24,6 +24,9 @@ brvm-ingest = "brvm_scraper.__main__:main"
 [tool.setuptools.packages.find]
 include = ["brvm_scraper*"]
 
+[tool.setuptools.package-data]
+brvm_scraper = ["*.csv"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

@@ -19,11 +19,11 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ **Fondamentaux** dans `fundamentals` : comptes de 5 exercices, bénéfice par action, PER, plus le nombre de titres et le flottant de toute la cote dans `instruments`, contrôlés avec le BOC (F01-10).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
 - ✅ Backfill des **indices** BRVM (Composite, BRVM-30, sectoriels) dans `indices_daily` — 18 indices, ~50 k points.
-- ✅ **Obligations** (BOC) dans `bonds` : code, taux, échéance, période, prochain coupon, type (souveraine/entreprise/FCTC) — 204/séance.
+- ✅ **Obligations** (BOC) dans `bonds` : environ 215 par séance, avec le capital restant dû, les cours, les coupons, la date d'échéance, le rendement et la duration (F01-05).
 - ✅ **Statut de cotation** dans `instruments` : suspensions, reprises, radiations et admissions, lues chaque soir dans le BOC (mention « SP ») et complétées par les avis officiels (F01-11).
 - ✅ **Avis officiels** dans `corporate_events` : environ 7 500 avis depuis 1998, classés en neuf familles, avec le lien vers chaque PDF (F01-03). L'archivage des PDF attend le serveur.
 - ✅ **Dividendes** dans `dividends` : brut, net, détachement et paiement par titre et par exercice, comparés au BOC (F01-03).
-- ⏳ À venir : rating obligataire (Bloomfield/WARA).
+- ✅ **Notations** des États et des sociétés dans `notations`, chacune avec sa date et sa source (F01-05).
 
 ## Installation
 
@@ -79,6 +79,17 @@ python -m brvm_scraper.avis --pdf 500
 python -m brvm_scraper.bonds --date 2026-07-16
 ```
 
+Deux fichiers de `brvm_scraper/` se complètent à la main :
+- `notations.csv` : ajouter une ligne à chaque nouvelle note, surtout celles des États. Le batch la range
+  au passage suivant, une fois les conteneurs reconstruits.
+- `echeances.csv` : dates d'échéance et remboursements que le bulletin ne permet pas de fixer. Pour un
+  nouvel emprunt, lire sa [fiche technique au DC/BR](https://dcbruemoa.org/fiche-technique). `tranches`
+  est le nombre de remboursements égaux (`8`), ou les parts de capital successives (`5+5+30+30`). Vide,
+  la règle par défaut s'applique : deux ans de différé, puis une tranche égale à chaque coupon.
+  L'origine est `fiche` (DC/BR), `titre` (année lue dans un ancien bulletin), `paliers` (baisses du
+  nominal), `premiere_cotation` (date d'émission déduite du premier coupon) ou `avis` (document officiel
+  ou presse).
+
 En Python :
 
 ```python
@@ -125,13 +136,18 @@ brvm_scraper/
   operations.py   fractionnements, attributions et droits (F01-07) : lecture et ajustement
   dividendes.py   dividendes du dépôt public et du BOC -> dividends
   bonds.py        ingestion des obligations (BOC) -> collection bonds
+  rendement.py    échéancier, rendement et duration des obligations
+  echeances.csv   échéances et remboursements que le bulletin ne permet pas de fixer
+  notations.py    notes des émetteurs -> notations, lecture des fiches Bloomfield
+  notations.csv   notes tenues à la main, avec leur source
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
 
 Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlcv_daily`
 (série OHLCV historique), `instruments` (référentiel ticker -> nom, nombre de titres, flottant,
 statuts, opérations sur titre), `corporate_events` (avis officiels), `dividends` et `fundamentals` (une fiche par titre et
-par exercice), `lignes_ecartees` (barres retirées des séries, avec leur motif).
+par exercice), `lignes_ecartees` (barres retirées des séries, avec leur motif), `bonds` (une
+fiche par obligation et par séance), `notations` (une fiche par note).
 Voir DECISIONS.md.
 ```
 

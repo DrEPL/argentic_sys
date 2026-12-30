@@ -45,6 +45,7 @@ from .fondamentaux import ecart_capitalisation
 from .indices import INDICES_COLLECTION
 from .models import DailyBar, StockQuote
 from .operations import LIMITE_SEANCE, ajuster, ajuster_au_boc, charger_operations
+from .rendement import completer
 from .statuts import actualiser
 from .storage import MongoStore, ObjectStore
 from .validation import check_coherence
@@ -266,7 +267,7 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
             for q in quotes
         ]
     )
-    bonds = parse_bonds(pdf, day)
+    bonds = completer(db, parse_bonds(pdf, day))
     obligations = _store(BONDS_COLLECTION, ("code", "date"))
     obligations.save_bonds(bonds, source=source)
     obligations.close()

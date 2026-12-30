@@ -97,8 +97,10 @@ class MongoStore:
             return {"inserted": 0, "updated": 0}
         ops: list[UpdateOne] = []
         for bond in bonds:
-            doc = bond.model_dump()
-            doc["date"] = datetime(bond.date.year, bond.date.month, bond.date.day)
+            doc = {
+                champ: datetime(v.year, v.month, v.day) if isinstance(v, Date) else v
+                for champ, v in bond.model_dump().items()
+            }
             if source is not None:
                 doc["source"] = source
             ops.append(

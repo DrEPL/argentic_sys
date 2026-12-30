@@ -45,10 +45,22 @@ class OperationTitre(BaseModel):
     avis: str | None = None
 
 
+class Notation(BaseModel):
+    agence: str
+    echelle: str | None = None  # monnaie locale / devises / régionale
+    long_terme: str
+    court_terme: str | None = None
+    perspective: str | None = None
+    date: Date
+    fin_validite: Date | None = None
+    source: str
+
+
 class StockDetail(StockSummary):
     metrics: dict | None = None
     statuts: list[StatutPeriode] = []
     operations: list[OperationTitre] = []
+    notations: list[Notation] = []
     history: list[OhlcvBar] = []
 
 
@@ -56,9 +68,15 @@ class BondItem(BaseModel):
     code: str
     titre: str
     type: str | None = None
+    emetteur: str | None = None
     taux_coupon_pct: float | None = None
     maturite: int | None = None
-    prochain_coupon: str | None = None
+    echeance: Date | None = None
+    prochain_coupon: Date | None = None
+    cours_reference: float | None = None
+    mention: str | None = None  # non_cote ou suspendu : le cours de référence peut être ancien
+    rendement_pct: float | None = None
+    duration: float | None = None
 
 
 class IndexItem(BaseModel):
@@ -73,10 +91,18 @@ class ScorePoint(BaseModel):
 
 
 class BondDetail(BondItem):
+    date: Date
     valeur_nominale: float | None = None
     periode: str | None = None
     amortissement: str | None = None
-    date: Date | None = None
+    cours_jour: float | None = None
+    volume: float | None = None
+    valeur_transigee: float | None = None
+    coupon_couru: float | None = None
+    ex_coupon: bool = False
+    coupon_net: float | None = None
+    duration_modifiee: float | None = None
+    notations: list[Notation] = []
 
 
 class MoverItem(BaseModel):

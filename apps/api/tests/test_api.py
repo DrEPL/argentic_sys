@@ -49,8 +49,35 @@ def _remplir(db: Database) -> None:
     )
     db["bonds"].insert_many(
         [
-            {"code": "TPCI.O1", "titre": "Trésor ivoirien", "type": "souveraine", "date": SEANCE},
+            {
+                "code": "TPCI.O1",
+                "titre": "Trésor ivoirien",
+                "type": "souveraine",
+                "emetteur": "Côte d'Ivoire",
+                "date": SEANCE,
+                "echeance": datetime(2029, 3, 31),
+                "rendement_pct": 6.1,
+            },
             {"code": "SNTS.O1", "titre": "Sonatel", "type": "entreprise", "date": SEANCE},
+        ]
+    )
+    notes = [
+        ("Côte d'Ivoire", "Fitch", "BB-", VEILLE),
+        ("Côte d'Ivoire", "Fitch", "BB", SEANCE),
+        ("Côte d'Ivoire", "Moody's", "Ba2", VEILLE),
+        ("SNTS", "GCR", "AAA", SEANCE),
+    ]
+    db["notations"].insert_many(
+        [
+            {
+                "emetteur": emetteur,
+                "agence": agence,
+                "echelle": None,
+                "long_terme": note,
+                "date": jour,
+                "source": "a.pdf",
+            }
+            for emetteur, agence, note, jour in notes
         ]
     )
 
@@ -110,6 +137,7 @@ def test_stock_detail() -> None:
     assert detail["ticker"] == "SNTS"
     assert [b["close"] for b in detail["history"]] == [100.0, 105.0]
     assert [(o["date"], o["facteur"]) for o in detail["operations"]] == [("2026-07-16", 0.1)]
+    assert [n["long_terme"] for n in detail["notations"]] == ["AAA"]
 
 
 def test_stock_inconnu_404() -> None:
@@ -137,7 +165,14 @@ def test_stock_scores() -> None:
 def test_bond_detail() -> None:
     resp = client.get("/bonds/tpci.o1")
     assert resp.status_code == 200
-    assert resp.json()["code"] == "TPCI.O1"
+    fiche = resp.json()
+    assert fiche["code"] == "TPCI.O1" and fiche["date"] == "2026-07-16"
+    assert fiche["echeance"] == "2029-03-31" and fiche["rendement_pct"] == 6.1
+    # Seule la dernière note de chaque agence est donnée.
+    assert [(n["agence"], n["long_terme"]) for n in fiche["notations"]] == [
+        ("Fitch", "BB"),
+        ("Moody's", "Ba2"),
+    ]
 
 
 def test_bonds_filtre_type() -> None:

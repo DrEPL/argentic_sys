@@ -1,0 +1,63 @@
+emetteur,agence,echelle,long_terme,court_terme,perspective,date,fin_validite,source
+Bénin,Bloomfield,monnaie locale,AA-,A1-,Stable,2026-09-15,,https://www.financialafrik.com/2026/09/15/breaking-news-le-benin-rejoint-le-cercle-des-signatures-souveraines-africaines-mieux-notees-bloomfield-releve-la-note-du-pays-a-aa/
+Bénin,Fitch,,BB-,,Stable,2026-12-11,,https://notreafrik.com/fitch-benin-note-bb-moins/
+Bénin,Moody's,,Ba3,,Stable,2026-08-07,,https://lemarche.finance/benin-moodys-releve-la-note-souveraine-a-ba3-avec-une-perspective-stable/
+Bénin,S&P,monnaie locale et devises,BB-,B,Positive,2025-10-17,,https://afrimag.net/risque-souverain-le-benin-garde-sa-note-bb-b-chez-standard-poors/
+Burkina Faso,S&P,monnaie locale et devises,B-,B,Stable,2026-11-06,,https://leconomistedufaso.com/2026/11/23/notation-pays-la-signature-financiere-du-burkina-se-raffermit/
+Côte d'Ivoire,Fitch,,BB,,Stable,2026-12-04,,https://www.sikafinance.com/marches/fitch-confirme-la-note-bb-de-la-cote-divoire-avec-une-perspective-stable_66174
+Côte d'Ivoire,Moody's,monnaie locale et devises,Ba2,,Stable,2026-03-13,,https://www.sikafinance.com/marches/moodys-confirme-la-note-ba2-de-la-cote-divoire-et-souligne-la-solidite-de-son-modele-de-croissance_60472
+Côte d'Ivoire,S&P,monnaie locale et devises,BB,B,Stable,2025-11-14,,https://www.sikafinance.com/marches/cote-divoire-sp-maintient-la-notation-bbb-notant-une-croissance-robuste-et-une-dette-mieux-maitrisee_57702
+Mali,Moody's,monnaie locale et devises,Caa2,,Négative,2026-05-30,,https://dmarketforces.com/moodys-changes-malis-outlook-to-negative-affirms-caa2-rating/
+Niger,Moody's,monnaie locale et devises,Caa3,,Stable,2025-07-03,,https://www.sikafinance.com/marches/moodys-maintient-la-note-du-niger-a-caa3-s-inquietant-d-un-risque-de-defaut-toujours-eleve_53614
+Sénégal,Bloomfield,monnaie locale,BBB+,,Négative,2026-05-26,,https://eco.transcontinents.africa/fr/article/senegal-la-perspective-de-la-note-souveraine-abaissee-par
+Sénégal,Moody's,monnaie locale,Caa2,,Stable,2026-10-30,,https://senego.com/moodys-abaisse-la-note-du-senegal-a-ca-35-a-65-de-pertes-dette-locale-exclue_2018796.html
+Sénégal,Moody's,devises,Ca,,Stable,2026-10-30,,https://senego.com/moodys-abaisse-la-note-du-senegal-a-ca-35-a-65-de-pertes-dette-locale-exclue_2018796.html
+Sénégal,S&P,monnaie locale,CCC,,Négative,2026-09-04,,https://www.financialafrik.com/2026/09/04/sp-abaisse-la-note-du-senegal-a-cc-et-juge-le-defaut-sur-la-dette-exterieure-presque-inevitable/
+Sénégal,S&P,devises,CC,,Négative,2026-09-04,,https://www.financialafrik.com/2026/09/04/sp-abaisse-la-note-du-senegal-a-cc-et-juge-le-defaut-sur-la-dette-exterieure-presque-inevitable/
+Togo,Moody's,,B3,,Positive,2026-09-25,,https://www.togofirst.com/en/economic-governance/1311-20638-togo-gets-upgrade-signal-from-moody-s-and-s-p
+Togo,S&P,,B+,,Positive,2026-10-16,,https://www.togofirst.com/en/economic-governance/1311-20638-togo-gets-upgrade-signal-from-moody-s-and-s-p
+AFINHAB,Bloomfield,,AAA,A1+,Stable,2025-07-08,2026-05-31,https://lemarche.finance/notation-financiere-la-crrh-uemoa-obtient-la-note-aaa-avec-perspective-stable/
+AFINHAB,Moody's,monnaie locale,Ba2,,Stable,2025-02-24,,https://leconomisteniger.com/2025/02/24/nouvelle-emission-dobligations-sociales-moodys-attribue-sa-meilleure-note-a-la-crrh-uemoa/
+AFINHAB,Moody's,devises,Ba3,,Stable,2025-02-24,,https://leconomisteniger.com/2025/02/24/nouvelle-emission-dobligations-sociales-moodys-attribue-sa-meilleure-note-a-la-crrh-uemoa/
+BIDC,Moody's,,B1,,Stable,2026-08-14,,https://www.agenceecofin.com/actualites/1808-140925-la-bidc-voit-sa-notation-relevee-par-moody-s-et-se-rapproche-de-l-investment-grade
+Fidelis Finance,Bloomfield,,A,,Stable,2025-07-03,,https://www.financialafrik.com/2025/07/03/notation-bloomfield-investment-maintient-inchangees-les-notes-de-long-et-court-terme-de-fidelis-finance-burkina-faso/
+Petro Ivoire,Bloomfield,monnaie locale,AA-,A3,Stable,2025-10-22,2026-07-31,https://www.brvm.org/sites/default/files/20251022_-_notation_financiere_-_petro_ivoire_ci.pdf
+Port autonome de Dakar,GCR,régionale,BBB-,A3,Stable,2025-08-29,,https://gcrratings.com/announcements/gcr-abaisse-la-note-demetteur-de-long-terme-de-a-wu-a-bbb-wu-du-port-autonome-de-dakar-sur-son-echelle-regionale-de-notation-en-outre-gcr-abaisse-la-note-de-lemprunt/
+ABJC,GCR,régionale,AA+,A1+,Stable,2025-12-30,,https://www.brvm.org/sites/default/files/20251230_-_notation_financiere_-_servair_abidjan_ci.pdf
+BNBC,Bloomfield,monnaie locale,A+,A1-,Stable,2026-10-23,2027-06-30,https://www.brvm.org/sites/default/files/20261022_-_notation_financiere_-_bernabe_ci.pdf
+BOAB,Bloomfield,monnaie locale,A+,A1,Stable,2025-07-23,2026-05-30,https://www.brvm.org/sites/default/files/20250723_-_notation_financiere_-_boa_benin.pdf
+BOABF,Bloomfield,monnaie locale,A+,A1,Stable,2026-08-26,2027-05-31,https://www.brvm.org/sites/default/files/20260826_-_notation_financiere_-_boa_bf.pdf
+BOAC,Bloomfield,monnaie locale,A+,A1,Stable,2026-07-05,2027-04-30,https://www.brvm.org/sites/default/files/20260703_-_notation_financiere_-_boa_ci.pdf
+BOAM,Bloomfield,monnaie locale,A-,A1,Stable,2025-07-23,2026-05-31,https://www.brvm.org/sites/default/files/20250723_-_notation_financiere_-_boa_mali.pdf
+BOAN,Bloomfield,monnaie locale,A-,A2,Stable,2025-11-18,2026-07-31,https://www.brvm.org/sites/default/files/20251117_-_notation_financiere_-_boa_ng.pdf
+BOAS,Bloomfield,monnaie locale,A,A1-,Stable,2025-10-23,2026-06-30,https://www.brvm.org/sites/default/files/20251022_-_notation_financiere_-_boa_sn.pdf
+CABC,GCR,régionale,AA-,A1+,Stable,2025-11-26,,https://www.brvm.org/sites/default/files/20251126_-_notation_financiere_-_sicable_ci.pdf
+CBIBF,Bloomfield,monnaie locale,AA,A1,Stable,2026-08-26,2027-05-31,https://www.brvm.org/sites/default/files/20260826_-_notation_financiere_-_coris_bank_international_bf.pdf
+CFAC,GCR,régionale,AA-,A1+,Stable,2023-07-27,,https://www.brvm.org/sites/default/files/20230727_-_notation_financiere_-_cfao_motors_ci.pdf
+CIEC,Bloomfield,monnaie locale,AA+,A1+,Stable,2026-11-13,2027-07-31,https://www.brvm.org/sites/default/files/20261112_-_notation_financiere_-_cie_ci.pdf
+ECOC,Bloomfield,monnaie locale,AA,A1,Stable,2026-10-23,2027-06-30,https://www.brvm.org/sites/default/files/20261022_-_notation_financiere_-_ecobank_ci.pdf
+FTSC,WARA,régionale,A,w-3,Stable,2021-09-23,,https://www.brvm.org/sites/default/files/20200922_-_notation_financiere_-_filtisac_ci.pdf
+LNBB,Bloomfield,monnaie locale,A+,A1-,Stable,2026-10-23,2027-07-31,https://www.brvm.org/sites/default/files/20261022_-_notation_financiere_-_lnb_bn.pdf
+NEIC,Bloomfield,monnaie locale,A-,A1-,Stable,2026-03-03,2026-11-30,https://www.brvm.org/sites/default/files/20260303_-_notation_financiere_-_nei_ceda_ci.pdf
+NSBC,Bloomfield,monnaie locale,AA-,A1,Stable,2026-12-18,2027-08-31,https://www.brvm.org/sites/default/files/20261215_-_notation_financiere_-_nsia_banque_ci.pdf
+NTLC,Bloomfield,monnaie locale,A+,A1,Stable,2026-06-07,2026-10-31,https://www.brvm.org/sites/default/files/20260605_-_notation_financiere_-_nestle_ci.pdf
+ONTBF,GCR,régionale,A+,A1,Stable,2025-12-30,,https://www.brvm.org/sites/default/files/20251230_-_notation_financiere_-_onatel_bf.pdf
+ORAC,Bloomfield,monnaie locale,AAA,A1,Stable,2026-02-02,2026-08-31,https://www.brvm.org/sites/default/files/20260202_-_notation_financiere_-_orange_ci.pdf
+ORGT,Bloomfield,monnaie locale,A,A2,Stable,2026-05-05,2026-07-31,https://www.brvm.org/sites/default/files/fiche_de_notation_-_oragroup_sa_-_2025.pdf
+PALC,Bloomfield,monnaie locale,AA-,A1,Stable,2026-08-26,2027-06-30,https://www.brvm.org/sites/default/files/20260826_-_notation_financiere_-_palm_ci.pdf
+SAFC,Bloomfield,monnaie locale,BBB+,A1,Stable,2026-03-03,2026-08-31,https://www.brvm.org/sites/default/files/20260303_-_notation_financiere_-_safca_ci.pdf
+SCRC,GCR,régionale,BB+,B,Stable,2025-12-30,,https://www.brvm.org/sites/default/files/20251230_-_notation_financiere_-_sucrivoire_ci.pdf
+SDCC,Bloomfield,monnaie locale,AA,A1-,Stable,2026-01-27,2026-07-31,https://www.brvm.org/sites/default/files/20260127_-_notation_financiere_-_sode_ci.pdf
+SDSC,Bloomfield,monnaie locale,A,A1-,Stable,2026-06-24,2026-11-30,https://www.brvm.org/sites/default/files/20260623_-_notation_financiere_-_africa_global_logistics_ci.pdf
+SEMC,Bloomfield,monnaie locale,A-,A2,Stable,2025-04-15,2025-06-30,https://www.brvm.org/sites/default/files/20250415_-_notation_financiere_-_eviosys_packaging_siem_ci.pdf
+SGBC,Bloomfield,monnaie locale,AAA,A1,Stable,2025-09-15,2026-06-30,https://www.brvm.org/sites/default/files/20250915_-_notation_financiere_-_societe_generale_ci.pdf
+SIBC,Bloomfield,monnaie locale,AA-,A1,Positive,2026-04-22,2026-09-30,https://www.brvm.org/sites/default/files/20260421_-_notation_financiere_-_sib_ci.pdf
+SIVC,Bloomfield,monnaie locale,BBB,A3,Stable,2026-05-05,2026-10-31,https://www.brvm.org/sites/default/files/fiche_de_notation-_erium_ci_-_2025.pdf
+SMBC,Bloomfield,monnaie locale,A+,A1,Stable,2025-12-09,2026-07-31,https://www.brvm.org/sites/default/files/20251209_-_notation_financiere_-_smb_ci.pdf
+SMBC,Bloomfield,monnaie locale,A+,A1,Stable,2026-12-18,2027-07-31,https://www.brvm.org/sites/default/files/20261215_-_notation_financiere_-_smb_ci.pdf
+SNTS,GCR,régionale,AAA,A1+,Stable,2026-07-01,,https://www.brvm.org/sites/default/files/20260630_-_notation_financiere_-_sonatel_sn.pdf
+SPHC,GCR,régionale,BBB+,A2,Stable,2025-10-16,,https://www.brvm.org/sites/default/files/20251016_-_notation_financiere_-_saph_ci.pdf
+STBC,Bloomfield,monnaie locale,AA+,A1+,Stable,2026-05-05,2026-11-30,https://www.brvm.org/sites/default/files/fiche_de_notation_-_sitab_2025.pdf
+TTLC,GCR,régionale,A+,A1,Stable,2026-09-30,,https://www.brvm.org/sites/default/files/20260930_-_totalenergies_marketing_ci_-_notation_financiere_-_totalenergies_marketing_ci.pdf
+TTLS,GCR,régionale,AA-,A1+,Stable,2025-12-30,,https://www.brvm.org/sites/default/files/20251230_-_notation_financiere_-_totalenergies_marketing_sn.pdf
+UNLC,Bloomfield,monnaie locale,A-,A2,Stable,2025-04-15,2025-09-30,https://www.brvm.org/sites/default/files/20250415_-_notation_financiere_-_unilever_ci.pdf

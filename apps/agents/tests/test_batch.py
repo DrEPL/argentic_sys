@@ -225,7 +225,7 @@ def test_reference_non_mise_a_jour_sans_bloquer(banc: Banc) -> None:
     async def lancer(etape: batch.Etape, delai: float, *args: Any) -> Any:
         if etape.task_name == "batch.avis":
             raise RuntimeError("dépôt public injoignable")
-        return {"titres": 48}
+        return ["https://brvm/sonatel.pdf"] if etape.task_name == "batch.notations" else {}
 
     async def deux_passages() -> list[dict]:
         return [
@@ -234,10 +234,12 @@ def test_reference_non_mise_a_jour_sans_bloquer(banc: Banc) -> None:
         ]
 
     # L'échec des avis n'empêche pas de mettre à jour les fondamentaux.
-    attendu = {"avis et dividendes": None, "fondamentaux": {"titres": 48}}
+    documents = ["https://brvm/sonatel.pdf"]
+    attendu = {"avis et dividendes": None, "notations": documents, "fondamentaux": {}}
     assert asyncio.run(deux_passages()) == [attendu, attendu]
     assert [d["message"] for d in banc.boite.docs.values()] == [
-        "avis et dividendes : mise à jour impossible, dépôt public injoignable"
+        "avis et dividendes : mise à jour impossible, dépôt public injoignable",
+        "avis de notation à ajouter à notations.csv : https://brvm/sonatel.pdf",
     ]
 
 

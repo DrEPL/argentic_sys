@@ -13,12 +13,13 @@ score de fiabilité des données et le **Safety Score**.
 | Fiabilité | `fiabilite.py` | `data_quality` |
 | Safety Score | `safety.py` | `risk_scores` |
 | Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends` |
+| Notations | `brvm_scraper.notations` | `notations` |
 | Fondamentaux | `brvm_scraper.fondamentaux` | `fundamentals`, `instruments` (nombre de titres, flottant) |
 
 Il passe cinq fois par jour (7 h, 13 h, 17 h, 19 h et 21 h, heure d'Abidjan), week-end compris, car
 la BRVM publie souvent le BOC en retard. Chaque passage traite tous les bulletins manquants des 10
-derniers jours ouvrés. Le statut de chaque séance est dans `batch_runs`. Les avis et les
-fondamentaux sont mis à jour en dernier, même sans nouveau bulletin : s'ils échouent, les scores
+derniers jours ouvrés. Le statut de chaque séance est dans `batch_runs`. Les avis, les notations et
+les fondamentaux sont mis à jour en dernier, même sans nouveau bulletin : s'ils échouent, les scores
 sont déjà publiés.
 
 **Avant le premier lancement**, l'historique doit avoir moins de 10 jours ouvrés de retard, sinon
@@ -51,7 +52,8 @@ python -m brvm_agents.indicateurs
 Le batch écrit à l'équipe quand le site de la BRVM est en panne, quand un bulletin est refusé ou
 introuvable depuis 5 jours (hors jours fériés connus), quand une étape échoue, quand un titre est suspendu, repris, radié ou
 admis, quand ses données deviennent peu fiables, que sa série est rompue ou que son cours saute sans
-avis connu, quand un dividende annoncé dans le bulletin n'a pas pu être rangé, et quand la
+avis connu, quand un dividende annoncé dans le bulletin n'a pas pu être rangé, quand un avis de
+notation doit être lu à la main, et quand la
 capitalisation du bulletin ne correspond plus aux nombres de titres en base. Un seul email par passage regroupe les alertes. Elles sont
 gardées dans `alertes_internes` : un email qui ne part pas est renvoyé au passage suivant.
 

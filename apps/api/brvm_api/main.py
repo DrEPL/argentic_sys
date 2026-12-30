@@ -25,6 +25,7 @@ from .models import (
     IndexItem,
     MarketSummary,
     MoverItem,
+    Notation,
     OhlcvBar,
     OperationTitre,
     ScorePoint,
@@ -71,6 +72,15 @@ def _statut_actuel(statuts: list[StatutPeriode]) -> dict[str, Any]:
     if not statuts:
         return {}
     return {"statut": statuts[-1].statut, "statut_depuis": statuts[-1].depuis}
+
+
+def _notations(db: Database, emetteur: str | None) -> list[Notation]:
+    """Dernière note de chaque agence, par échelle, de la plus récente à la plus ancienne."""
+    docs = db["notations"].find({"emetteur": emetteur}, {"_id": 0}).sort("date", DESCENDING)
+    dernieres: dict[tuple[str, str | None], Notation] = {}
+    for d in docs:
+        dernieres.setdefault((d["agence"], d["echelle"]), Notation(**d))
+    return list(dernieres.values())
 
 
 def _to_bar(doc: dict) -> OhlcvBar:
@@ -176,6 +186,7 @@ def stock_detail(
         operations=[
             OperationTitre(**{**o, "date": o["date"].date()}) for o in inst.get("operations", [])
         ],
+        notations=_notations(db, ticker),
         **_statut_actuel(statuts),
         history=[_to_bar(d) for d in reversed(docs)],
     )
@@ -222,7 +233,9 @@ def stock_scores(ticker: str, db: Database = Depends(get_db)) -> list[ScorePoint
 @app.get("/bonds", response_model=list[BondItem])
 def list_bonds(
     date: Date | None = Query(None, description="État au JJ (défaut : le plus récent)"),
-    type: str | None = Query(None, description="Filtre : souveraine / entreprise / fctc"),
+    type: str | None = Query(
+        None, description="souveraine, institution, entreprise, fctc, sukuk ou convertible"
+    ),
     db: Database = Depends(get_db),
 ) -> list[BondItem]:
     """Les obligations de la séance la plus récente (ou à une date donnée)."""
@@ -232,33 +245,16 @@ def list_bonds(
     query: dict[str, Any] = {"date": day}
     if type:
         query["type"] = type
-    keys = ("code", "titre", "type", "taux_coupon_pct", "maturite", "prochain_coupon")
-    docs = db["bonds"].find(query, {"_id": 0})
-    return [BondItem(**{k: d.get(k) for k in keys}) for d in docs]
+    return [BondItem(**d) for d in db["bonds"].find(query, {"_id": 0})]
 
 
 @app.get("/bonds/{code}", response_model=BondDetail)
 def bond_detail(code: str, db: Database = Depends(get_db)) -> BondDetail:
-    """Détail d'une obligation (dernière séance disponible)."""
+    """Détail d'une obligation (dernière séance disponible) et notes de son émetteur."""
     doc = db["bonds"].find_one({"code": code.upper()}, {"_id": 0}, sort=[("date", DESCENDING)])
     if not doc:
         raise HTTPException(status_code=404, detail=f"Obligation inconnue : {code.upper()}")
-    day = doc.get("date")
-    keys = (
-        "code",
-        "titre",
-        "type",
-        "taux_coupon_pct",
-        "maturite",
-        "prochain_coupon",
-        "valeur_nominale",
-        "periode",
-        "amortissement",
-    )
-    return BondDetail(
-        **{k: doc.get(k) for k in keys},
-        date=day.date() if hasattr(day, "date") else day,
-    )
+    return BondDetail(**doc, notations=_notations(db, doc.get("emetteur")))
 
 
 @app.get("/indices", response_model=list[IndexItem])

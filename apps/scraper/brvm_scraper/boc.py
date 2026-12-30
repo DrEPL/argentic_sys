@@ -58,7 +58,7 @@ _INDICES_ENTETE = {
     "BRVM30": re.compile(r"BRVM 30\s+(\d[\d ]*,\d+)"),
 }
 # Mentions écrites à la place des cours (légende du bulletin) -> motif du journal de collecte.
-_MENTIONS = {"SP": "suspendu", "NC": "non_cote"}
+MENTIONS = {"SP": "suspendu", "NC": "non_cote"}
 _FIELD_NAMES = (
     "cours_precedent",
     "ouverture",
@@ -252,7 +252,7 @@ def _parse_mention(cells: list[str]) -> tuple[str, SansCours] | None:
     """Ticker d'une action sans cours du jour (suspendue ou non cotée), avec son motif."""
     if not _TICKER_RE.match(cells[0]):
         return None
-    motifs = [_MENTIONS[c] for c in cells[2:] if c in _MENTIONS]
+    motifs = [MENTIONS[c] for c in cells[2:] if c in MENTIONS]
     return (cells[0], SansCours(motifs[0], _to_float(cells[2]))) if motifs else None
 
 
