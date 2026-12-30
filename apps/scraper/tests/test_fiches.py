@@ -17,7 +17,6 @@ def test_parse_fiche_agl() -> None:
     assert info["ticker"] == "SDSC"
     assert (info["flottant_fiche_pct"], info["fiche_date"]) == (25.01, datetime(2022, 12, 31))
     assert info["capital_social"] == 10887060000
-    assert info["secteur"] == "TRANSPORT"
 
 
 @pytest.mark.parametrize(

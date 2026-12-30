@@ -5,6 +5,72 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-30 : Note des comptes, comparée à la médiane du secteur
+
+**Décision** (CDC §2.2.3) : `comptes.py` donne à chaque société une note de 0 à 100, tirée de ses
+comptes. Elle est calculée avec le Safety Score, à chaque séance, et rangée avec lui dans `risk_scores`
+(`note_comptes`, et le détail dans `comptes`). Les deux notes restent séparées.
+
+**Demandé par le CDC** : cinq critères à 20 % (rentabilité, croissance, solidité, prix payé, dividende),
+la croissance comptant 40 % pour le chiffre d'affaires et 60 % pour le bénéfice ; comparaison à la
+médiane du secteur s'il a au moins cinq sociétés, sinon à une catégorie plus large ; pas de note sous
+60 % des poids.
+
+**Choix faits là où le CDC ne dit rien** :
+- **Points** : 50 à la médiane, 100 au double de la médiane, 0 pour une perte ou un dividende nul,
+  proportionnels entre les deux. Un simple rang dans le secteur donnait un classement proche
+  (corrélation de 0,94), mais il séparait autant deux banques presque identiques que deux très
+  différentes.
+- **Rentabilité** : résultat net sur capitaux propres. La marge nette aurait surtout mesuré le métier :
+  un distributeur de carburant marge 1 à 2 %, un opérateur télécom 11 à 22 %.
+- **Croissance** : dernier exercice comparé à celui de quatre ans plus tôt, soit toute la profondeur de
+  la source. Elle ne se mesure pas pour une société qui était en perte et ne l'est plus.
+- **Solidité** : capitaux propres sur total du bilan, et ratio de solvabilité pour les services
+  financiers, dont le bilan est fait des dépôts des clients.
+- **Bénéfice par action du prix payé** : celui que la BRVM retient (`bnpa_boc`), sinon celui du dépôt
+  public. Le PER affiché est donc celui du bulletin, au cours de la séance. Cela règle, pour ce critère,
+  le choix laissé ouvert le 28/12/2026 pour six titres.
+- **Dividende** : le dernier annoncé, net. À partir d'octobre, seul compte celui de l'exercice
+  précédent, car 95 % des paiements ont lieu avant la fin de septembre. Une société sans dividende a 0
+  point, sauf si elle est cotée depuis moins d'un an.
+- **Catégorie plus large** : toutes les sociétés hors services financiers. Elle sert aux
+  télécommunications, à l'énergie et aux services publics (deux à quatre sociétés chacun).
+- **Comptes trop anciens** : au-delà de deux ans, ils sont écartés. UNLC, dont les derniers comptes
+  connus datent de 2023, n'a donc pas de note.
+- **Titre suspendu** : pas de note, comme pour le Safety Score.
+
+**Secteurs** : ils viennent maintenant du BOC, où un code suit chaque titre, et la collecte les met à
+jour chaque soir. Ceux des fiches de la BRVM suivaient l'ancienne nomenclature, étaient écrits de
+plusieurs façons et manquaient pour neuf titres. Sur 31 bulletins de juin à décembre 2026, chacun des
+48 titres garde le même secteur.
+
+**Ordre du batch** : inchangé. Les comptes sont mis à jour après les scores, donc un exercice qui vient
+d'être publié compte à partir de la séance suivante.
+
+**Effet** : essai sur une copie de la base, pour les onze séances du 11 au 28/12/2026 (46 titres).
+- 45 notes au 28/12, de 4 à 84, médiane 52. En tête : CABC (84), STBC (77), NEIC (76). En queue :
+  STAC, SCRC et BNBC, sous 10.
+- La note bouge peu d'une séance à l'autre : 1,4 point d'écart en moyenne entre le plus haut et le plus
+  bas du 11 au 28/12.
+- Elle dit autre chose que le Safety Score (corrélation des rangs de 0,39), qui ne change sur aucune
+  ligne.
+
+**Limites** :
+- La note est relative. Dans un secteur faible, une société moyenne est bien notée : chez les
+  industriels, une rentabilité de 7 % double la médiane et vaut 100 points à SIVC.
+- La croissance dépend beaucoup de l'année de départ : le bénéfice de CABC a été multiplié par 42 depuis
+  le creux de 2021.
+- SMBC, PRSC et BNBC n'ont pas de capitaux propres dans la source : ils sont notés sur trois critères,
+  juste au seuil de 60 %.
+- Pour les six titres aux comptes différents, seul le prix payé suit les comptes IFRS ; rentabilité et
+  croissance restent sur les comptes locaux, seuls connus sur cinq ans. Le résultat 2025 de BICB dans le
+  dépôt public (24,2 Md) n'a toujours été retrouvé dans aucun document.
+- Un recalcul de séances anciennes utilise les comptes connus aujourd'hui, pas ceux de l'époque.
+
+**Décideurs** : Nick (30/12/2026) pour le périmètre, choix de méthode proposés à sa relecture.
+
+---
+
 ## 2026-12-30 : Safety Score v1, liquidité composite et poids recalculés
 
 **Décision** (F02-A3, CDC §2.2.3) : le Safety Score remplace ses approximations du 19/08/2026 par la

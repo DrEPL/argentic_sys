@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
@@ -35,6 +36,21 @@ def test_extrait_les_47_actions(quotes: list) -> None:
 def test_toutes_les_cotations_sont_coherentes(quotes: list) -> None:
     # Le BOC est cohérent à 47/47 : variation publiée == variation recalculée.
     assert check_coherence(quotes) == []
+
+
+def test_secteur_de_chaque_action(quotes: list) -> None:
+    secteurs = boc.lire_secteurs(FIXTURE.read_bytes())
+    assert set(secteurs) == {q.ticker for q in quotes}
+    # Nombres de sociétés imprimés dans le tableau des indices sectoriels.
+    assert Counter(secteurs.values()) == {
+        "TELECOMMUNICATIONS": 3,
+        "CONSOMMATION DISCRETIONNAIRE": 7,
+        "SERVICES FINANCIERS": 16,
+        "CONSOMMATION DE BASE": 9,
+        "INDUSTRIELS": 6,
+        "ENERGIE": 4,
+        "SERVICES PUBLICS": 2,
+    }
 
 
 def test_valeurs_connues_nestle(quotes: list) -> None:

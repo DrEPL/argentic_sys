@@ -1,9 +1,9 @@
 """Enrichissement du référentiel `instruments` depuis les fiches sociétés officielles BRVM.
 
 Chaque fiche (``brvm.org/fr/emetteurs/societes-cotees/{slug}``) fournit le **flottant**
-(free float), la date de ces données, le capital social et le secteur. Beaucoup de fiches datent de
-2015 : ``fondamentaux.py`` ne retient que les flottants récents, et le nombre d'actions n'en est pas
-tiré (il est contrôlé avec la capitalisation du BOC).
+(free float), la date de ces données et le capital social. Beaucoup de fiches datent de 2015 :
+``fondamentaux.py`` ne retient que les flottants récents, le nombre d'actions n'en est pas tiré (il
+est contrôlé avec la capitalisation du BOC), et le secteur est celui du BOC.
 
 Les slugs sont découverts via les listes **par pays**, qui paginent côté serveur
 (contrairement à la liste générale, en JavaScript). Respecte le Crawl-delay de robots.txt.
@@ -71,7 +71,7 @@ def _plain(html: str) -> str:
 
 
 def parse_fiche(html: str, known_tickers: set[str] | None = None) -> dict:
-    """Extrait {ticker, flottant_fiche_pct, fiche_date, capital_social, secteur} d'une fiche.
+    """Extrait {ticker, flottant_fiche_pct, fiche_date, capital_social} d'une fiche.
 
     Si ``known_tickers`` est fourni, le ticker est validé contre cette liste (évite les
     faux positifs type « BOA » tronqué ou « Consei » de « Conseil »).
@@ -93,13 +93,11 @@ def parse_fiche(html: str, known_tickers: set[str] | None = None) -> dict:
     flottant = grab(r"FLOTTANT(?:\s*\([^)]*\)|\s*-\s*BRVM)?\s*(\d{1,3}(?:[.,]\d+)?)")
     jour = grab(r"Nombre total d.?actions\s*\(au (\d{2}/\d{2}/\d{4})\)")
     capital = grab(r"Capital social[^:]*:\s*(\d[\d .]*\d)")
-    secteur = grab(r"Secteur d.?activit.s\s*:?\s*([A-ZÀ-Ý][A-ZÀ-Ý ]*?)\s+[A-Z][a-z]")
     return {
         "ticker": ticker,
         "flottant_fiche_pct": float(flottant.replace(",", ".")) if flottant else None,
         "fiche_date": datetime.strptime(jour, "%d/%m/%Y") if jour else None,
         "capital_social": int(re.sub(r"\D", "", capital)) if capital else None,
-        "secteur": secteur,
     }
 
 
@@ -147,7 +145,7 @@ def fetch_fiche(slug: str, session: requests.Session | None = None) -> str | Non
 def enrich_instruments(
     uri: str = MONGO_URI, db_name: str = MONGO_DB, verbose: bool = True
 ) -> dict[str, int]:
-    """Découvre les fiches, parse le flottant et le secteur, et upsert dans `instruments`."""
+    """Découvre les fiches, parse le flottant et le capital, et upsert dans `instruments`."""
     session = requests.Session()
     slugs = discover_slugs(session)
     if verbose:
@@ -205,7 +203,7 @@ def enrich_instruments(
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(
         prog="brvm-fiches",
-        description="Enrichit `instruments` (flottant, capital, secteur) depuis les fiches BRVM.",
+        description="Enrichit `instruments` (flottant, capital) depuis les fiches BRVM.",
     ).parse_args(argv)
     enrich_instruments()
     return 0

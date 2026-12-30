@@ -43,7 +43,7 @@ app = FastAPI(
     description="Données de marché BRVM, Safety Score, obligations et indices.",
 )
 
-_SCORE_KEYS = ("safety_score", "fiabilite", "lecture_incomplete")
+_SCORE_KEYS = ("safety_score", "fiabilite", "lecture_incomplete", "note_comptes")
 _METRIC_KEYS = (
     "volatilite",
     "sharpe",
@@ -192,7 +192,7 @@ def list_stocks(
     secteur: str | None = Query(None, description="Filtre par secteur"),
     db: Database = Depends(get_db),
 ) -> list[StockSummary]:
-    """Les actions avec leur Safety Score, classées de la plus sûre à la plus risquée.
+    """Les actions avec Safety Score et note des comptes, de la plus sûre à la plus risquée.
 
     Les scores en « lecture incomplète » viennent après les autres. Un titre suspendu n'a pas de
     score et finit la liste ; un titre radié n'y est plus.
@@ -223,7 +223,7 @@ def stock_detail(
     days: int = Query(90, ge=1, le=2000, description="Nb de séances d'historique"),
     db: Database = Depends(get_db),
 ) -> StockDetail:
-    """Fiche d'une action : Safety Score, métriques de risque et historique récent."""
+    """Fiche d'une action : Safety Score, métriques de risque, note des comptes et historique."""
     ticker = ticker.upper()
     inst = db["instruments"].find_one({"ticker": ticker}, {"_id": 0}) or {}
     score = _scores_as_of(db).get(ticker, {})
@@ -241,6 +241,7 @@ def stock_detail(
         flottant_pct=inst.get("flottant_pct"),
         **_score(score),
         metrics=metrics,
+        comptes=score.get("comptes"),
         statuts=statuts,
         operations=[
             OperationTitre(**{**o, "date": o["date"].date()}) for o in inst.get("operations", [])

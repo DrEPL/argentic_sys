@@ -65,6 +65,17 @@ _TABLEAU = {
     "BRVM-EN": "BRVM - ENERGIE",
     "BRVM-SP": "BRVM - SERVICES PUBLICS",
 }
+# Code imprimé sous le symbole de chaque action -> secteur (légende du bulletin).
+SECTEURS = {
+    "TEL": "TELECOMMUNICATIONS",
+    "FIN": "SERVICES FINANCIERS",
+    "CD": "CONSOMMATION DISCRETIONNAIRE",
+    "CB": "CONSOMMATION DE BASE",
+    "IND": "INDUSTRIELS",
+    "ENE": "ENERGIE",
+    "SPU": "SERVICES PUBLICS",
+}
+_SECTEUR_RE = re.compile(rf"^([A-Z]{{2,6}}) .*\n({'|'.join(SECTEURS)})\b", re.MULTILINE)
 INDICES = {
     "BRVM30": re.compile(r"BRVM 30\s+(\d[\d ]*,\d+)"),
     **{
@@ -307,6 +318,21 @@ def lire_actions(pdf_bytes: bytes, day: Date) -> tuple[list[StockQuote], dict[st
 def parse_actions(pdf_bytes: bytes, day: Date) -> list[StockQuote]:
     """Cotations actions d'un BOC, une par titre."""
     return lire_actions(pdf_bytes, day)[0]
+
+
+def lire_secteurs(pdf_bytes: bytes) -> dict[str, str]:
+    """Secteur officiel de chaque action, suspendue ou non, par ticker.
+
+    Autour d'un détachement de dividende, la mise en page fait parfois manquer un titre.
+    """
+    secteurs: dict[str, str] = {}
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        for page in pdf.pages:
+            lus = _SECTEUR_RE.findall(page.extract_text() or "")
+            if secteurs and not lus:
+                break
+            secteurs |= {ticker: SECTEURS[code] for ticker, code in lus}
+    return secteurs
 
 
 def lire_operations(pdf_bytes: bytes) -> list[tuple[str, str]]:

@@ -18,6 +18,7 @@ class StockSummary(BaseModel):
     safety_score: float | None = None
     fiabilite: float | None = None  # sur 100 : données et part des métriques disponibles
     lecture_incomplete: bool | None = None  # fiabilité trop basse pour conclure
+    note_comptes: float | None = None  # sur 100, None s'il manque trop de critères
 
 
 class OhlcvBar(BaseModel):
@@ -67,8 +68,28 @@ class Notation(BaseModel):
     source: str
 
 
+class CritereComptes(BaseModel):
+    """Un critère de la note des comptes, comparé à la médiane du groupe.
+
+    Rentabilité, solidité et dividende en %, croissance en multiple de la valeur d'il y a quatre
+    ans, prix en PER (vide pour une société en perte).
+    """
+
+    valeur: float | None = None
+    mediane: float | None = None
+    groupe: str  # secteur, ou ensemble des sociétés hors services financiers
+    points: float  # sur 100 : 50 à la médiane
+
+
+class NoteComptes(BaseModel):
+    exercice: int | None = None
+    couverture: float  # poids des critères disponibles, sur 100
+    criteres: dict[str, CritereComptes]
+
+
 class StockDetail(StockSummary):
     metrics: dict | None = None
+    comptes: NoteComptes | None = None
     statuts: list[StatutPeriode] = []
     operations: list[OperationTitre] = []
     notations: list[Notation] = []

@@ -165,6 +165,8 @@ def test_collecte_idempotente(db: Database) -> None:
     assert {c: db[c].count_documents({}) for c in collections} == tailles
     barre = db["ohlcv_daily"].find_one({"ticker": "NTLC"})
     assert barre is not None and barre["haut_bas_fiable"] is False
+    fiche = db["instruments"].find_one({"ticker": "NTLC"})
+    assert fiche is not None and fiche["secteur"] == "CONSOMMATION DE BASE"
 
 
 @needs_mongo

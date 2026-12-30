@@ -34,6 +34,7 @@ from .boc import (
     lire_actions,
     lire_capitalisation,
     lire_operations,
+    lire_secteurs,
     oublier_boc,
     parse_entete,
 )
@@ -262,6 +263,10 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
                 {"ticker": q.ticker}, {"$setOnInsert": {"nom": q.nom, **nouvelle()}}, upsert=True
             )
             for q in quotes
+        ]
+        + [
+            ecrire({"ticker": t}, {"secteur": s}, creer=False)
+            for t, s in lire_secteurs(pdf).items()
         ]
     )
     bonds = completer(db, parse_bonds(pdf, day))

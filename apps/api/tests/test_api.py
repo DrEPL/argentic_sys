@@ -23,6 +23,13 @@ COURS = {  # veille, séance
     "LNBB": (50.0, 50.0),
 }
 SCORES = {"SNTS": (80.0, 95.0), "NTLC": (55.0, 90.0), "LNBB": (90.0, 40.0)}  # note, fiabilité
+COMPTES = {
+    "exercice": 2025,
+    "couverture": 60.0,
+    "criteres": {
+        "prix": {"valeur": None, "mediane": 12.5, "groupe": "SERVICES FINANCIERS", "points": 0.0}
+    },
+}
 
 client = TestClient(app)
 
@@ -77,6 +84,8 @@ def _remplir(db: Database) -> None:
                     "lecture_incomplete": fiabilite < 45,
                     "beta": 0.9,
                     "indice_beta": "BRVM30",
+                    "note_comptes": 62.0,
+                    "comptes": COMPTES,
                 }
                 for t, (note, fiabilite) in SCORES.items()
             ]
@@ -179,6 +188,7 @@ def test_stock_detail() -> None:
     assert detail["ticker"] == "SNTS"
     assert (detail["safety_score"], detail["fiabilite"]) == (80.0, 95.0)
     assert detail["metrics"] == {"beta": 0.9, "indice_beta": "BRVM30"}
+    assert (detail["note_comptes"], detail["comptes"]) == (62.0, COMPTES)
     assert [b["close"] for b in detail["history"]] == [100.0, 105.0]
     # Aucun cours du dollar n'est connu avant la séance.
     assert [b["close_usd"] for b in detail["history"]] == [None, 0.175]

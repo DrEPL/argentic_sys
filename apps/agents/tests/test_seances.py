@@ -102,6 +102,58 @@ def test_titre_introduit_depuis_peu(db: Database) -> None:
     assert note["lecture_incomplete"]
 
 
+def test_note_des_comptes_rangee_avec_le_score(db: Database) -> None:
+    titres = [f"TST{c}" for c in "ABCDE"]
+    _remplir(db, *titres, "SANS")
+    db["instruments"].update_many(
+        {"ticker": {"$in": titres}}, {"$set": {"secteur": "SERVICES FINANCIERS"}}
+    )
+    db["ohlcv_daily"].insert_many(_serie("NEUF", JOURS[-34:]))  # même dernier cours : 105
+    db["instruments"].insert_one({"ticker": "NEUF", "secteur": "SERVICES FINANCIERS"})
+    comptes = {"ca": 10, "resultat_net": 10, "capitaux_propres": 50, "ratio_de_solvabilite": 14}
+    db["fundamentals"].insert_many(
+        [
+            {"ticker": t, "exercice": e, "reference": e == 2025, "bnpa": 10.0, **comptes}
+            for t in (*titres, "NEUF")
+            for e in (2021, 2025)
+        ]
+    )
+    # Comptes trop anciens : il ne reste que le dividende, soit 20 % des poids.
+    db["fundamentals"].update_many({"ticker": "TSTE"}, {"$inc": {"exercice": -2}})
+    # La BRVM retient un bénéfice deux fois plus élevé que celui des comptes publiés.
+    db["fundamentals"].update_one({"ticker": "TSTB", "exercice": 2025}, {"$set": {"bnpa_boc": 20}})
+    db["dividends"].insert_many(
+        [
+            {
+                "ticker": t,
+                "exercice": 2025,
+                "date_paiement": JOURS[-60],
+                "devise": "FCFA",
+                "net": net,
+                "facteur_ajustement": 1.0,
+            }
+            for t, net in (("TSTA", 5.0), ("TSTB", 5.0), ("TSTC", 5.0), ("TSTE", 10.0))
+        ]
+    )
+    noter_et_stocker(db, JOURS[-1])
+    fiches = {f["ticker"]: f for f in db["risk_scores"].find()}
+    notes = {t: f["note_comptes"] for t, f in fiches.items()}
+    # TSTD ne verse pas de dividende : 0 point. NEUF, trop récent, n'est pas pénalisé.
+    attendu = {"TSTA": 50, "TSTB": 60, "TSTC": 50, "TSTD": 40, "TSTE": None, "NEUF": 50}
+    assert notes == {**attendu, "SANS": None}
+    assert fiches["SANS"]["comptes"] is None and fiches["SANS"]["safety_score"] is not None
+    assert fiches["TSTE"]["comptes"]["couverture"] == 20
+    detail = fiches["TSTB"]["comptes"]
+    assert (detail["exercice"], detail["couverture"]) == (2025, 100)
+    assert detail["criteres"]["prix"] == {
+        "valeur": 105 / 20,
+        "mediane": 105 / 10,
+        "groupe": "SERVICES FINANCIERS",
+        "points": 100,
+    }
+    assert "dividende" not in fiches["NEUF"]["comptes"]["criteres"]
+
+
 def test_recalcul_de_toutes_les_seances(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     _remplir(db, "TSTA", "TSTB")
     ancienne = {"safety_score": 1.0, "metrique_retiree": 1.0}

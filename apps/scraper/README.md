@@ -15,7 +15,7 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ Backfill historique OHLCV 2006→présent (dépôt public `harzat/brvm-data-public`) dans `ohlcv_daily` : 48 titres, inversion bas/ouverture corrigée.
 - ✅ **Opérations sur titre** : cours et volumes ajustés des fractionnements, attributions gratuites, droits de souscription et dividendes exceptionnels, d'après les avis officiels (F01-07).
 - ✅ **Barres douteuses écartées** : jours fériés, cours hors fourchette et pointes isolées sont retirés des séries et gardés dans `lignes_ecartees` avec leur motif (F01-04).
-- ✅ Référentiel `instruments` (ticker → nom) enrichi du capital, du secteur et du **flottant** daté via les fiches sociétés BRVM (45 fiches, souvent anciennes).
+- ✅ Référentiel `instruments` (ticker → nom) enrichi du capital et du **flottant** daté via les fiches sociétés BRVM (45 fiches, souvent anciennes), et du **secteur** officiel, lu chaque soir dans le BOC.
 - ✅ **Fondamentaux** dans `fundamentals` : comptes de 5 exercices, bénéfice par action, PER, plus le nombre de titres et le flottant de toute la cote dans `instruments`, contrôlés avec le BOC (F01-10).
 - ✅ Backfill des bulletins BOC (2018→présent) dans `market_data`.
 - ✅ Backfill des **indices** BRVM (Composite, BRVM-30, sectoriels) dans `indices_daily` : 18 indices, environ 50 000 points. Chaque soir, la collecte ajoute les 11 indices du bulletin : Composite, BRVM-30, Prestige, Principal et les 7 secteurs.
@@ -58,7 +58,7 @@ python -m brvm_scraper.instruments
 # Backfill des bulletins BOC riches (2018->présent) dans market_data — ~5-6h en complet
 python -m brvm_scraper.boc_backfill --from 2026-06-22 --to 2026-07-21
 
-# Enrichir instruments avec le flottant et le secteur depuis les fiches sociétés BRVM (~10 min)
+# Enrichir instruments avec le flottant et le capital depuis les fiches sociétés BRVM (~10 min)
 python -m brvm_scraper.fiches
 
 # Comptes annuels, PER, nombre de titres et flottant (relançable, après fiches)
@@ -131,7 +131,7 @@ brvm_scraper/
   backfill.py     backfill GitHub 2006->présent -> ohlcv_daily (+ CSV bruts MinIO)
   boc_backfill.py backfill des bulletins BOC (2018->présent) -> market_data
   instruments.py  référentiel ticker -> nom (collection instruments)
-  fiches.py       enrichit instruments (flottant daté, capital, secteur) via les fiches BRVM
+  fiches.py       enrichit instruments (flottant daté, capital) via les fiches BRVM
   fondamentaux.py comptes et PER -> fundamentals ; nombre de titres et flottant -> instruments
   indices.py      backfill des indices BRVM -> indices_daily (marché de référence pour le beta)
   collecte.py     collecte du soir : BOC -> toutes les collections, rattrapage, journal qualité

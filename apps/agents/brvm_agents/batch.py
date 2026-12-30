@@ -1,10 +1,10 @@
 """Batch du soir, sans LLM, orchestré par taskiq (CDC §4.3.1 et §5.7).
 
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
-indicateurs, fiabilité et Safety Score. Le Prédicteur et le Sentiment s'ajouteront à ``ETAPES``.
-Les avis officiels, les dividendes, les notations, les fondamentaux et le cours du dollar sont mis à
-jour en dernier, une fois les scores publiés. Le passage se termine par le contrôle de l'état des
-données.
+indicateurs, fiabilité, Safety Score et note des comptes. Le Prédicteur et le Sentiment s'ajouteront
+à ``ETAPES``. Les avis officiels, les dividendes, les notations, les fondamentaux et le cours du
+dollar sont mis à jour en dernier, une fois les scores publiés. Le passage se termine par le
+contrôle de l'état des données.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -107,7 +107,7 @@ def etape_fiabilite(seance: str) -> dict[str, Any]:
 
 @broker.task(task_name="batch.safety_score")
 def etape_safety_score(seance: str) -> int:
-    """Safety Score dans ``risk_scores``. Dernière étape : c'est elle que lit l'API."""
+    """Safety Score et note des comptes dans ``risk_scores``. Dernière étape : l'API les lit."""
     with _base() as db:
         return len(safety.noter_et_stocker(db, datetime.fromisoformat(seance)))
 
@@ -128,7 +128,7 @@ def etape_notations() -> list[str]:
 
 @broker.task(task_name="batch.fondamentaux")
 def etape_fondamentaux() -> dict[str, Any]:
-    """Comptes annuels, PER, nombre de titres et flottant. Aucun score n'en dépend encore."""
+    """Comptes annuels, PER, nombre de titres et flottant, pour la séance suivante."""
     with _base() as db:
         return fondamentaux.mettre_a_jour(db, ObjectStore())
 

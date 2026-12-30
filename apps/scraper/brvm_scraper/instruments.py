@@ -2,7 +2,7 @@
 
 Construit à partir des noms présents dans ``market_data`` (bulletin BOC). Garde
 ``ohlcv_daily`` léger : on relie au nom via ce référentiel plutôt que de répéter le nom
-sur chaque barre. Enrichissements ultérieurs : secteur, pays, flottant (fiches sociétés).
+sur chaque barre. Le secteur vient du BOC (``collecte.py``), le flottant des fiches sociétés.
 
 Usage : ``python -m brvm_scraper.instruments``
 """

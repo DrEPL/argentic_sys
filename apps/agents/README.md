@@ -1,17 +1,17 @@
 # apps/agents — Agents d'analyse et batch du soir
 
 Le **batch du soir** (taskiq, sans LLM) enchaîne la collecte du BOC, les indicateurs techniques, le
-score de fiabilité des données et le **Safety Score**.
+score de fiabilité des données, le **Safety Score** et la **note des comptes**.
 (À venir, CDC v1.2 §4.3 : Prédicteur et Sentiment dans le batch, puis le Conseiller sous LangGraph.)
 
 ## Batch du soir (CDC §4.3.1)
 
 | Étape | Module | Collections écrites |
 |---|---|---|
-| Collecte | `brvm_scraper.collecte` | `market_data`, `bonds`, `ohlcv_daily`, `indices_daily`, `data_quality`, `instruments` (statut de cotation), `dividends` |
+| Collecte | `brvm_scraper.collecte` | `market_data`, `bonds`, `ohlcv_daily`, `indices_daily`, `data_quality`, `instruments` (statut de cotation, secteur), `dividends` |
 | Indicateurs | `indicateurs.py` | `indicators` |
 | Fiabilité | `fiabilite.py` | `data_quality` |
-| Safety Score | `safety.py` | `risk_scores` |
+| Safety Score et note des comptes | `safety.py`, `comptes.py` | `risk_scores` |
 | Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends` |
 | Notations | `brvm_scraper.notations` | `notations` |
 | Fondamentaux | `brvm_scraper.fondamentaux` | `fundamentals`, `instruments` (nombre de titres, flottant) |
@@ -117,11 +117,38 @@ La rotation du flottant sur un an est rangée à côté (`rotation_flottant`), s
 Le sentiment (5 % au CDC) attend d'avoir prouvé son utilité (CDC §2.2.4). Les résultats sont dans la
 collection `risk_scores`.
 
+## Note des comptes (CDC §2.2.3)
+
+Note sur 100 qui juge l'entreprise, quand le Safety Score juge le comportement du cours. Les deux sont
+rangées ensemble dans `risk_scores`, mais aucune n'entre dans l'autre.
+
+| Critère | Poids | Mesure |
+|---|---|---|
+| Rentabilité | 20 | résultat net / capitaux propres |
+| Croissance sur quatre ans | 8 + 12 | chiffre d'affaires (40 %) et bénéfice (60 %), rapportés à ceux d'il y a quatre ans |
+| Solidité | 20 | capitaux propres / total du bilan ; ratio de solvabilité pour les services financiers |
+| Prix payé | 20 | bénéfice par action / cours, l'inverse du PER |
+| Dividende | 20 | dernier dividende net / cours |
+
+**Points** : la médiane du secteur vaut 50 points, le double de la médiane 100, et une perte ou un
+dividende nul 0. Entre les deux, les points sont proportionnels.
+
+**Règles** :
+- Le secteur est celui du BOC (`instruments.secteur`). S'il compte moins de cinq sociétés avec la
+  mesure, ou si sa médiane n'est pas positive, la comparaison se fait avec toutes les sociétés hors
+  services financiers. Une société financière ne se compare qu'aux autres sociétés financières.
+- Un critère absent n'est pas compté. Sous 60 % des poids, il n'y a pas de note (`note_comptes` vide).
+- Les comptes de plus de deux ans sont écartés.
+- Une société cotée depuis moins d'un an et sans dividende connu n'est pas pénalisée sur ce critère.
+
+`comptes` garde le détail : exercice, part des poids disponibles (`couverture`) et, pour chaque critère,
+la valeur, la médiane, le groupe comparé et les points.
+
 ## Installation & usage
 
 ```bash
 pip install -e "apps/scraper[dev]" -e "apps/agents[dev]"     # depuis la racine, dans le venv
-python -m brvm_agents.safety          # fiabilité et Safety Score de la dernière séance
+python -m brvm_agents.safety          # fiabilité, Safety Score et note des comptes de la dernière séance
 python -m brvm_agents.safety --tout   # toutes les séances déjà notées, après une correction de l'historique
 ```
 
@@ -145,5 +172,6 @@ brvm_agents/
   fiabilite.py  score de fiabilité des données (F01-09)
   etat.py       date et couverture de chaque jeu de données (F01-12)
   safety.py     métriques de risque + Safety Score + stockage + CLI
+  comptes.py    note des comptes, comparée au secteur
 tests/          pytest (données synthétiques et base temporaire)
 ```

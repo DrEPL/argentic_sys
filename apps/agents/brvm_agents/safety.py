@@ -11,6 +11,8 @@ Une métrique absente n'est pas comptée : les poids des autres sont recalculés
 score baisse. Sous ``SEUIL_LECTURE``, le score est marqué « lecture incomplète ». Un titre suspendu
 n'est pas noté. Le sentiment (5 % au CDC) attend d'avoir prouvé son utilité (CDC §2.2.4).
 
+La note des comptes (``comptes.py``) est calculée et rangée en même temps, à part du score.
+
 Usage : ``python -m brvm_agents.safety [--tout]``
 """
 
@@ -27,7 +29,7 @@ from brvm_scraper.statuts import titres_cotes
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 
-from . import fiabilite
+from . import comptes, fiabilite
 from .config import MONGO_DB, MONGO_URI, RISK_FREE_ANNUAL, TRADING_DAYS
 from .indicateurs import haut_bas_fiable
 
@@ -224,11 +226,13 @@ def _valeur(val: Any) -> Any:
 
     Les nombres sont arrondis : d'une machine à l'autre, les dernières décimales diffèrent.
     """
+    if isinstance(val, dict):
+        return {cle: _valeur(v) for cle, v in val.items()}
     if pd.isna(val):
         return None
-    if isinstance(val, (bool, np.bool_)):
+    if isinstance(val, np.bool_):
         return bool(val)
-    return val if isinstance(val, str) else round(float(val), 6)
+    return val if isinstance(val, (str, int)) else round(float(val), 6)
 
 
 def store_scores(db: Database, scored: pd.DataFrame, as_of: datetime) -> int:
@@ -250,13 +254,14 @@ def store_scores(db: Database, scored: pd.DataFrame, as_of: datetime) -> int:
 
 
 def noter_et_stocker(db: Database, seance: datetime) -> pd.DataFrame:
-    """Calcule et range le Safety Score d'une séance (clé titre + date de séance).
+    """Calcule et range le Safety Score et la note des comptes d'une séance (clé titre + date).
 
     La fiabilité des données de la séance doit déjà être rangée dans ``data_quality``.
     """
     notes = db["data_quality"].find({"date": seance, "score": {"$exists": True}})
     qualite = pd.Series({d["ticker"]: d["score"] for d in notes}, dtype=float)
     scored = safety_scores(compute_metrics(db, seance), qualite)
+    scored = scored.join(comptes.noter_comptes(db, seance, scored.index))
     store_scores(db, scored, seance)
     return scored
 
@@ -264,7 +269,8 @@ def noter_et_stocker(db: Database, seance: datetime) -> pd.DataFrame:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="brvm-safety",
-        description="Calcule la fiabilité et le Safety Score des actions, à la dernière séance.",
+        description="Calcule la fiabilité, le Safety Score et la note des comptes des actions, "
+        "à la dernière séance.",
     )
     parser.add_argument(
         "--tout",
@@ -287,11 +293,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Aucune séance déjà notée.")
         return 0
 
-    print("\nDu plus sûr au plus risqué :")
+    print("\nDu plus sûr au plus risqué, avec la note des comptes :")
     for ticker, row in scored.iterrows():
         mention = "  lecture incomplète" if row["lecture_incomplete"] else ""
         nom = names.get(ticker, "")[:34]
-        print(f"  {row['safety_score']:5.1f}/100  {ticker:6s} {nom:34s}{mention}")
+        note = "    -" if pd.isna(row["note_comptes"]) else f"{row['note_comptes']:5.1f}"
+        print(f"  {row['safety_score']:5.1f}/100  {note}  {ticker:6s} {nom:34s}{mention}")
     return 0
 
 
