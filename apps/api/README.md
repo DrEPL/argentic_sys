@@ -13,6 +13,7 @@ rate limiting, plans SaaS.
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/health` | État + volumétrie des collections |
+| GET | `/data-status` | État de chaque jeu de données : date, dernière mise à jour, couverture, éléments manquants |
 | GET | `/stocks?date=&secteur=` | Actions + Safety Score et statut de cotation, classées, titres radiés exclus ; filtres date (état au JJ) et secteur |
 | GET | `/stocks/{ticker}?days=N` | Fiche : score, métriques de risque, historique récent, suspensions et reprises, opérations sur titre, notations |
 | GET | `/stocks/{ticker}/history?days=N` | Historique OHLCV, avec la clôture en dollars (`close_usd`) |
@@ -21,7 +22,7 @@ rate limiting, plans SaaS.
 | GET | `/bonds/{code}` | Détail d'une obligation et notes de son émetteur |
 | GET | `/indices` | Indices BRVM + dernier niveau |
 | GET | `/indices/{code}/history?days=N` | Historique d'un indice |
-| GET | `/market` | Résumé marché : indices, cours du dollar, plus fortes hausses/baisses |
+| GET | `/market` | Résumé marché : indices de la séance, cours du dollar, plus fortes hausses/baisses |
 
 Les endpoints « instantanés » acceptent `?date=AAAA-MM-JJ` et renvoient l'état de la séance
 la plus récente à cette date (les données sont stockées par jour). Sans `date` : le plus récent.

@@ -5,6 +5,49 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-30 : État des données, contrôlé à chaque passage du batch
+
+**Décision** (F01-12) : `etat.py` relève pour 12 jeux de données la date la plus récente, la dernière
+mise à jour et la couverture. Le résultat est dans la nouvelle collection `data_status`, une fiche par
+jeu, et l'API le donne sur `/data-status`. La page publique « Méthodologie et état des données »
+(F03-11) s'en servira.
+
+**États possibles** :
+- `en_retard` : les cotations ont plus de 7 jours, un calcul n'a pas suivi la dernière séance, les
+  avis ont plus de 21 jours (la BRVM est restée jusqu'à 19 jours sans en publier, en janvier 2026), le
+  cours du dollar plus de 7, ou une donnée de référence n'a pas pu être mise à jour depuis 3 jours.
+- `incomplet` : la couverture passe sous 90 %. Pour les indices, il faut les onze.
+- `a_jour` sinon.
+
+**Couverture** : ce qui est présent par rapport à ce qui est attendu, avec la liste des manquants.
+
+| Jeu | Attendu | Présent |
+|---|---|---|
+| Cotations, historique, indicateurs, fiabilité, Safety Score | titres cotés, ni suspendus ni radiés | une ligne à la dernière séance |
+| Indices | les 11 indices du bulletin | une valeur à la dernière séance |
+| Obligations | obligations du bulletin | échéance connue |
+| Dividendes | titres qui ont déjà payé un dividende | dernier montant confirmé |
+| Notations | émetteurs d'obligations, hors FCTC | une note encore valable |
+| Fondamentaux | titres cotés | comptes du dernier exercice, nombre de titres et flottant |
+
+Les avis et le cours du dollar n'ont pas de couverture : seule leur date compte. Les notations n'ont
+pas de seuil, car les agences révisent souvent leurs notes après la fin de validité.
+
+**Alerte** : un message part quand l'état d'un jeu se dégrade, une seule fois tant qu'il ne s'est pas
+rétabli. Le retard des avis couvre un cas que rien ne signalait : le dépôt public répond toujours,
+mais n'est plus alimenté.
+
+**API** : `/market` ne montre plus que les indices de la séance. Les sept indices de l'ancienne
+nomenclature, arrêtés en 2025, restent sur `/indices`.
+
+**Limites** :
+- L'historique des contrôles n'est pas gardé, seulement le dernier.
+- Si le PC est éteint, aucun contrôle ne tourne. Cette surveillance viendra avec le serveur.
+
+**Décideurs** : Nick (30/12/2026) pour le périmètre, seuils proposés à sa relecture.
+
+---
+
 ## 2026-12-30 : Finitions du Collecteur, indices, cours en dollars et dividende non confirmé
 
 **Décision** (CDC §2.2.1, §1.3.1 et F01-09) : la collecte range chaque jour les 11 indices du bulletin,

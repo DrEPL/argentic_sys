@@ -23,6 +23,7 @@ from .db import get_db
 from .models import (
     BondDetail,
     BondItem,
+    DataStatus,
     IndexItem,
     MarketSummary,
     MoverItem,
@@ -149,6 +150,17 @@ def health(db: Database = Depends(get_db)) -> dict[str, Any]:
     )
     counts = {c: db[c].estimated_document_count() for c in collections}
     return {"status": "ok", "collections": counts}
+
+
+@app.get("/data-status", response_model=list[DataStatus])
+def data_status(db: Database = Depends(get_db)) -> list[DataStatus]:
+    """Date, dernière mise à jour et couverture de chaque jeu de données."""
+    return [
+        DataStatus(
+            **{**d, "jeu": d["_id"], "donnees_au": d["donnees_au"] and d["donnees_au"].date()}
+        )
+        for d in db["data_status"].find().sort("_id")
+    ]
 
 
 @app.get("/stocks", response_model=list[StockSummary])
@@ -308,6 +320,7 @@ def index_history(
 def market(db: Database = Depends(get_db)) -> MarketSummary:
     """Résumé marché : indices, dollar, plus fortes hausses et baisses de la dernière séance."""
     day = _as_of(db, "market_data", None)
+    seance = day.date() if day is not None and hasattr(day, "date") else day
     names = {d["ticker"]: d.get("nom") for d in db["instruments"].find({}, {"_id": 0})}
     movers: list[dict] = []
     if day is not None:
@@ -329,9 +342,9 @@ def market(db: Database = Depends(get_db)) -> MarketSummary:
 
     dollar = db["exchange_rates"].find_one({"devise": "USD"}, sort=[("date", DESCENDING)])
     return MarketSummary(
-        date=day.date() if day is not None and hasattr(day, "date") else day,
+        date=seance,
         dollar=TauxChange(**dollar) if dollar else None,
-        indices=_indices(db),
+        indices=[i for i in _indices(db) if i.date == seance],  # sans les indices arrêtés
         hausses=[mv(d) for d in movers[:5]],
         baisses=[mv(d) for d in movers[-5:][::-1]],
     )

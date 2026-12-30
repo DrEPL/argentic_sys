@@ -16,6 +16,7 @@ score de fiabilité des données et le **Safety Score**.
 | Notations | `brvm_scraper.notations` | `notations` |
 | Fondamentaux | `brvm_scraper.fondamentaux` | `fundamentals`, `instruments` (nombre de titres, flottant) |
 | Cours du dollar | `brvm_scraper.taux_change` | `exchange_rates` |
+| État des données | `etat.py` | `data_status` |
 
 Il passe cinq fois par jour (7 h, 13 h, 17 h, 19 h et 21 h, heure d'Abidjan), week-end compris, car
 la BRVM publie souvent le BOC en retard. Chaque passage traite tous les bulletins manquants des 10
@@ -54,9 +55,10 @@ Le batch écrit à l'équipe quand le site de la BRVM est en panne, quand un bul
 introuvable depuis 5 jours (hors jours fériés connus), quand une étape échoue, quand un titre est suspendu, repris, radié ou
 admis, quand ses données deviennent peu fiables, que sa série est rompue ou que son cours saute sans
 avis connu, quand un dividende annoncé dans le bulletin n'a pas pu être rangé, quand un avis de
-notation doit être lu à la main, et quand la
-capitalisation du bulletin ne correspond plus aux nombres de titres en base. Un seul email par passage regroupe les alertes. Elles sont
-gardées dans `alertes_internes` : un email qui ne part pas est renvoyé au passage suivant.
+notation doit être lu à la main, quand la capitalisation du bulletin ne correspond plus aux nombres
+de titres en base, et quand un jeu de données prend du retard ou devient incomplet. Un seul email par
+passage regroupe les alertes. Elles sont gardées dans `alertes_internes` : un email qui ne part pas
+est renvoyé au passage suivant.
 
 Renseigner `SMTP_USER` et `SMTP_PASSWORD` dans `.env` (voir `.env.example`), puis :
 
@@ -64,6 +66,19 @@ Renseigner `SMTP_USER` et `SMTP_PASSWORD` dans `.env` (voir `.env.example`), pui
 docker compose --profile batch up -d                                   # relit le .env
 docker compose --profile batch exec batch-worker python -m brvm_agents.alertes   # email de test
 ```
+
+## État des données (CDC F01-12)
+
+À la fin de chaque passage, le batch relève pour 12 jeux de données la date la plus récente, la
+dernière mise à jour et la couverture, avec la liste de ce qui manque. L'équipe reçoit une alerte
+quand un jeu prend du retard ou devient incomplet. L'API les donne sur `/data-status`. Pour les
+contrôler et les afficher tout de suite :
+
+```bash
+python -m brvm_agents.etat
+```
+
+Les limites de chaque jeu sont dans `JEUX`, en tête du module.
 
 ## Safety Score (CDC §2.2.3)
 
@@ -110,6 +125,7 @@ brvm_agents/
   alertes.py    alertes internes par email
   indicateurs.py  RSI, MACD, Bollinger, stochastique, EMA, Z-score, ADX, ATR, OBV
   fiabilite.py  score de fiabilité des données (F01-09)
+  etat.py       date et couverture de chaque jeu de données (F01-12)
   safety.py     métriques de risque + Safety Score + stockage + CLI
 tests/          pytest (orientation du score sur données synthétiques)
 ```

@@ -65,7 +65,7 @@ _TABLEAU = {
     "BRVM-EN": "BRVM - ENERGIE",
     "BRVM-SP": "BRVM - SERVICES PUBLICS",
 }
-_INDICES = {
+INDICES = {
     "BRVM30": re.compile(r"BRVM 30\s+(\d[\d ]*,\d+)"),
     **{
         code: re.compile(rf"^{nom}(?: \(\*+\))? \d+ (\d[\d ]*,\d+) ", re.MULTILINE)
@@ -360,7 +360,7 @@ def parse_entete(pdf_bytes: bytes) -> tuple[Date | None, dict[str, float]]:
         mois = MOIS.index(trouve.group(2).lower()) + 1
         jour = Date(int(trouve.group(3)), mois, int(trouve.group(1)))
     indices: dict[str, float] = {}
-    for code, motif in _INDICES.items():
+    for code, motif in INDICES.items():
         valeur = _to_float(m.group(1)) if (m := motif.search(texte)) else None
         if valeur:
             indices[code] = valeur

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date as Date
+from datetime import datetime
 
 from pydantic import BaseModel
 
@@ -118,6 +119,18 @@ class MoverItem(BaseModel):
     nom: str | None = None
     close: float | None = None
     variation_jour_pct: float | None = None
+
+
+class DataStatus(BaseModel):
+    """État d'un jeu de données au dernier contrôle du batch."""
+
+    jeu: str
+    statut: str  # a_jour, en_retard ou incomplet
+    donnees_au: Date | None = None
+    mis_a_jour: datetime | None = None  # heure UTC
+    presents: int | None = None  # couverture ; vide quand elle n'a pas de sens
+    attendus: int | None = None
+    manquants: list[str]
 
 
 class MarketSummary(BaseModel):

@@ -3,7 +3,8 @@
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
 indicateurs, fiabilité et Safety Score. Le Prédicteur et le Sentiment s'ajouteront à ``ETAPES``.
 Les avis officiels, les dividendes, les notations, les fondamentaux et le cours du dollar sont mis à
-jour en dernier, une fois les scores publiés.
+jour en dernier, une fois les scores publiés. Le passage se termine par le contrôle de l'état des
+données.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -40,7 +41,7 @@ from taskiq import AsyncTaskiqDecoratedTask, TaskiqScheduler
 from taskiq.schedule_sources import LabelScheduleSource
 from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
 
-from . import alertes, fiabilite, indicateurs, safety
+from . import alertes, etat, fiabilite, indicateurs, safety
 from .config import MONGO_DB, MONGO_URI, REDIS_URL
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,13 @@ def etape_taux_change() -> int:
     """Cours du dollar en FCFA."""
     with _base() as db:
         return taux_change.mettre_a_jour(db)
+
+
+@broker.task(task_name="batch.etat")
+def etape_etat(cible: str, reussies: list[str]) -> list[str]:
+    """Date et couverture de chaque jeu dans ``data_status``. Retourne les alertes à envoyer."""
+    with _base() as db:
+        return etat.controler(db, datetime.fromisoformat(cible), reussies)
 
 
 # Étapes de calcul, dans l'ordre, après la collecte.
@@ -272,20 +280,32 @@ async def _enchainer(
     return bilan
 
 
+async def _tenter(
+    boite: Collection, cible: str, lancer: Lanceur, sujet: str, etape: Etape, *args: Any
+) -> Any:
+    """Lance une étape annexe. Un échec alerte une fois par jour, sans rien bloquer."""
+    try:
+        return await lancer(etape, DELAI_CALCUL, *args)
+    except Exception as exc:
+        logger.exception("Échec de la mise à jour : %s", sujet)
+        message = f"{sujet} : mise à jour impossible, {exc or type(exc).__name__}"
+        await asyncio.to_thread(alertes.deposer, boite, cible, message, f"{sujet}:{cible}")
+        return None
+
+
 async def _suivre_references(boite: Collection, cible: str, lancer: Lanceur) -> dict[str, Any]:
-    """Met à jour les données de référence. Un échec alerte une fois par jour, sans rien bloquer."""
-    bilans: dict[str, Any] = {}
-    for sujet, etape in REFERENCES:
-        try:
-            bilans[sujet] = await lancer(etape, DELAI_CALCUL)
-        except Exception as exc:
-            logger.exception("Échec de la mise à jour : %s", sujet)
-            message = f"{sujet} : mise à jour impossible, {exc or type(exc).__name__}"
-            await asyncio.to_thread(alertes.deposer, boite, cible, message, f"{sujet}:{cible}")
-            bilans[sujet] = None
+    """Met à jour les données de référence, puis contrôle l'état de toutes les données."""
+    bilans = {
+        sujet: await _tenter(boite, cible, lancer, sujet, etape) for sujet, etape in REFERENCES
+    }
     for document in bilans["notations"] or []:
         message = f"avis de notation à ajouter à notations.csv : {document}"
         await asyncio.to_thread(alertes.deposer, boite, cible, message, f"notation:{document}")
+    reussies = [sujet for sujet, bilan in bilans.items() if bilan is not None]
+    for message in (
+        await _tenter(boite, cible, lancer, "état des données", etape_etat, cible, reussies) or []
+    ):
+        await asyncio.to_thread(alertes.deposer, boite, cible, message)
     return bilans
 
 

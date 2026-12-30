@@ -36,6 +36,29 @@ def _remplir(db: Database) -> None:
     db["instruments"].update_one({"ticker": "SNTS"}, {"$set": {"operations": [partage]}})
     radiation = {"statut": "radie", "depuis": SEANCE}
     db["instruments"].insert_one({"ticker": "SVOC", "statuts": [radiation]})
+    db["indices_daily"].insert_one(_barre("BRVMAG", datetime(2025, 12, 31), 340.0))
+    db["data_status"].insert_many(
+        [
+            {
+                "_id": "indices",
+                "statut": "incomplet",
+                "donnees_au": SEANCE,
+                "mis_a_jour": datetime(2026, 7, 16, 17, 5),
+                "presents": 10,
+                "attendus": 11,
+                "manquants": ["BRVM-EN"],
+            },
+            {
+                "_id": "avis",
+                "statut": "en_retard",
+                "donnees_au": None,
+                "mis_a_jour": None,
+                "presents": None,
+                "attendus": None,
+                "manquants": [],
+            },
+        ]
+    )
     for rang, jour in enumerate((VEILLE, SEANCE)):
         db["ohlcv_daily"].insert_many([_barre(t, jour, c[rang]) for t, c in COURS.items()])
         db["indices_daily"].insert_one(_barre("BRVMC", jour, 480.0 + rang))
@@ -157,7 +180,10 @@ def test_bonds() -> None:
 def test_indices() -> None:
     resp = client.get("/indices")
     assert resp.status_code == 200
-    assert [(i["code"], i["close"]) for i in resp.json()] == [("BRVMC", 481.0)]
+    assert [(i["code"], i["close"]) for i in resp.json()] == [
+        ("BRVMAG", 340.0),
+        ("BRVMC", 481.0),
+    ]
 
 
 def test_stock_scores() -> None:
@@ -191,10 +217,22 @@ def test_index_history() -> None:
     assert len(resp.json()) == 2
 
 
+def test_data_status() -> None:
+    avis, indices = client.get("/data-status").json()
+    assert (avis["jeu"], avis["statut"], avis["donnees_au"]) == ("avis", "en_retard", None)
+    assert (indices["donnees_au"], indices["presents"], indices["attendus"]) == (
+        "2026-07-16",
+        10,
+        11,
+    )
+    assert indices["manquants"] == ["BRVM-EN"]
+
+
 def test_market() -> None:
     resp = client.get("/market")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["date"] == "2026-07-16" and data["indices"]
+    assert data["date"] == "2026-07-16"
+    assert [i["code"] for i in data["indices"]] == ["BRVMC"]  # BRVMAG est arrêté depuis 2025
     assert data["dollar"] == {"date": "2026-07-16", "fcfa": 600.0}
     assert data["hausses"][0]["ticker"] == "SNTS" and data["baisses"][0]["ticker"] == "NTLC"

@@ -225,6 +225,9 @@ def test_reference_non_mise_a_jour_sans_bloquer(banc: Banc) -> None:
     async def lancer(etape: batch.Etape, delai: float, *args: Any) -> Any:
         if etape.task_name == "batch.avis":
             raise RuntimeError("dépôt public injoignable")
+        if etape.task_name == "batch.etat":
+            assert args == ("2026-07-17", ["notations", "fondamentaux", "cours du dollar"])
+            return ["indices : 10 sur 11, manquent BRVM-EN"]
         return ["https://brvm/sonatel.pdf"] if etape.task_name == "batch.notations" else {}
 
     async def deux_passages() -> list[dict]:
@@ -242,9 +245,11 @@ def test_reference_non_mise_a_jour_sans_bloquer(banc: Banc) -> None:
         "cours du dollar": {},
     }
     assert asyncio.run(deux_passages()) == [attendu, attendu]
+    # Le contrôle ne signale un jeu dégradé qu'une fois : ici, il est simulé à chaque passage.
     assert [d["message"] for d in banc.boite.docs.values()] == [
         "avis et dividendes : mise à jour impossible, dépôt public injoignable",
         "avis de notation à ajouter à notations.csv : https://brvm/sonatel.pdf",
+        *["indices : 10 sur 11, manquent BRVM-EN"] * 2,
     ]
 
 
