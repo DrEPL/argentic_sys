@@ -1,4 +1,8 @@
-"""Schémas de données de marché (Pydantic)."""
+"""Schémas de données de marché (Pydantic).
+
+En base, les obligations et les barres portent aussi ``created_at`` et ``updated_at``, posés au
+moment de l'écriture (voir ``horodatage.py``).
+"""
 
 from __future__ import annotations
 

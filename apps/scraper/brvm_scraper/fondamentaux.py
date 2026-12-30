@@ -21,10 +21,11 @@ import json
 from datetime import datetime, timedelta
 from typing import Any
 
-from pymongo import ASCENDING, DESCENDING, MongoClient, ReplaceOne, UpdateOne
+from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
+from .horodatage import ecrire
 from .registre import RegistreError, telecharger_registre, verifier_registre
 from .storage import ObjectStore
 
@@ -232,10 +233,11 @@ def ranger_fondamentaux(db: Database, blob: bytes) -> dict[str, Any]:
         for fiche in fiches:
             fiche["reference"] = fiche is fiches[-1]
             cle = {"ticker": ticker, "exercice": fiche["exercice"]}
-            ops.append(ReplaceOne(cle, fiche, upsert=True))
+            # La date de relevé et le PER suivent le calendrier et le cours, pas les comptes.
+            ops.append(ecrire(cle, fiche, remplacer=True, ignorer=("releve_le", "per")))
     collection.bulk_write(ops, ordered=False)
     db["instruments"].bulk_write(
-        [UpdateOne({"ticker": t}, {"$set": champs}) for t, champs in titres.items() if champs],
+        [ecrire({"ticker": t}, champs, creer=False) for t, champs in titres.items() if champs],
         ordered=False,
     )
     references = [fiches[-1] for fiches in comptes.values()]

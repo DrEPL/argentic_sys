@@ -42,6 +42,7 @@ from .calendrier import charger_fermetures, est_ferme
 from .config import MONGO_COLLECTION_MARKET, MONGO_DB, MONGO_URI
 from .dividendes import noter_operations
 from .fondamentaux import ecart_capitalisation
+from .horodatage import MODIFIE, ecrire, nouvelle
 from .indices import INDICES_COLLECTION
 from .models import DailyBar, StockQuote
 from .operations import LIMITE_SEANCE, ajuster, ajuster_au_boc, charger_operations
@@ -222,9 +223,7 @@ def _prolonger_series(
             haut_bas_fiable=fiable,
         )
         doc = barre.model_dump() | {"date": _dt(day), "source": source}
-        ops.append(
-            UpdateOne({"ticker": quote.ticker, "date": _dt(day)}, {"$set": doc}, upsert=True)
-        )
+        ops.append(ecrire({"ticker": quote.ticker, "date": _dt(day)}, doc))
     if ops:
         barres.bulk_write(ops, ordered=False)
     return len(ops)
@@ -235,11 +234,7 @@ def _journaliser(db: Database, tickers: set[str], day: Date, journal: Journal) -
     qualite = db["data_quality"]
     qualite.create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
     ops = [
-        UpdateOne(
-            {"ticker": ticker, "date": _dt(day)},
-            {"$set": {"journal": journal.get(ticker, [])}},
-            upsert=True,
-        )
+        ecrire({"ticker": ticker, "date": _dt(day)}, {"journal": journal.get(ticker, [])})
         for ticker in sorted(tickers | set(journal))
     ]
     if ops:
@@ -263,7 +258,9 @@ def collecter_seance(db: Database, objets: ObjectStore, day: Date, pdf: bytes) -
     marche.close()
     db["instruments"].bulk_write(
         [
-            UpdateOne({"ticker": q.ticker}, {"$setOnInsert": {"nom": q.nom}}, upsert=True)
+            UpdateOne(
+                {"ticker": q.ticker}, {"$setOnInsert": {"nom": q.nom, **nouvelle()}}, upsert=True
+            )
             for q in quotes
         ]
     )
@@ -344,7 +341,7 @@ def completer_haut_bas(db: Database, cible: Date) -> int:
                 continue
             barres.update_one(
                 {"_id": doc["_id"]},
-                {"$set": {"high": b.high, "low": b.low, "haut_bas_fiable": True}},
+                {"$set": {"high": b.high, "low": b.low, "haut_bas_fiable": True}, **MODIFIE},
             )
             completees += 1
     return completees

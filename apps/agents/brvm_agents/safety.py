@@ -21,7 +21,8 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from pymongo import ASCENDING, DESCENDING, MongoClient, UpdateOne
+from brvm_scraper.horodatage import ecrire
+from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 
 from .config import MONGO_DB, MONGO_URI, RISK_FREE_ANNUAL, TRADING_DAYS
@@ -149,12 +150,13 @@ def store_scores(db: Database, scored: pd.DataFrame, as_of: datetime) -> int:
     collection.create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
     ops = []
     for ticker, row in scored.iterrows():
+        # Arrondi : d'une machine à l'autre, les dernières décimales du calcul diffèrent.
         doc: dict[str, Any] = {
-            str(key): (float(val) if pd.notna(val) else None) for key, val in row.items()
+            str(key): (round(float(val), 6) if pd.notna(val) else None) for key, val in row.items()
         }
         doc["ticker"] = ticker
         doc["date"] = as_of
-        ops.append(UpdateOne({"ticker": ticker, "date": as_of}, {"$set": doc}, upsert=True))
+        ops.append(ecrire({"ticker": ticker, "date": as_of}, doc))
     if ops:
         collection.bulk_write(ops)
     return len(ops)

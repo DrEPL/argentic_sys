@@ -20,9 +20,9 @@ from datetime import date as Date
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
-from pymongo import UpdateOne
 from pymongo.database import Database
 
+from .horodatage import ecrire
 from .models import DailyBar, StockQuote
 
 FRACTIONNEMENT = "fractionnement"
@@ -131,9 +131,10 @@ def ranger_operations(db: Database) -> int:
     operations = charger_operations(db)
     db["instruments"].bulk_write(
         [
-            UpdateOne(
+            ecrire(
                 {"ticker": ticker},
-                {"$set": {"operations": [{**o._asdict(), "date": _dt(o.date)} for o in liste]}},
+                {"operations": [{**o._asdict(), "date": _dt(o.date)} for o in liste]},
+                creer=False,
             )
             for ticker, liste in operations.items()
         ],
@@ -212,6 +213,7 @@ def appliquer(db: Database, ticker: str, operation: Operation, avant: datetime) 
         c: {"$multiply": [f"${c}", operation.facteur]} for c in ("open", "high", "low", "close")
     }
     champs["volume"] = {"$round": [{"$multiply": ["$volume", operation.titres]}]}
+    champs["updated_at"] = "$$NOW"
     filtre = {"ticker": ticker, "date": {"$lt": avant}}
     modifiees = db["ohlcv_daily"].update_many(filtre, [{"$set": champs}]).modified_count
     db["indicators"].delete_many({"ticker": ticker})

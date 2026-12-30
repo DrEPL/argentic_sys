@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from pymongo import MongoClient
@@ -147,6 +147,18 @@ def test_annonce_corrigee_puis_connue_du_depot(db: Database) -> None:
     assert ranger_dividendes(db, _blob(_source(ticker="ETIT", **champs)))["fiches"] == 1
     assert _fiche(db, "ETIT", 2024)["net"] == 0.9184
     assert db["dividends"].count_documents({}) == 1
+
+
+@needs_mongo
+def test_annonce_repetee_ne_date_pas_la_fiche(db: Database) -> None:
+    ancienne, lendemain = datetime(2026, 1, 1), SEANCE + timedelta(days=1)
+    noter_operations(db, [("SIB", SIB)], SEANCE)
+    db["dividends"].update_many({}, {"$set": {"updated_at": ancienne}})
+    noter_operations(db, [("SIB", SIB)], lendemain)
+    fiche = _fiche(db, "SIBC")
+    assert (fiche["boc"]["seance"], fiche["updated_at"]) == (lendemain, ancienne)
+    noter_operations(db, [("SIB", SIB.replace("425", "430"))], lendemain)
+    assert _fiche(db, "SIBC")["brut"] == 430 and _fiche(db, "SIBC")["updated_at"] > ancienne
 
 
 @needs_mongo

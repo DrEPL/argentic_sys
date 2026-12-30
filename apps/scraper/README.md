@@ -122,6 +122,7 @@ ne tournent pas.
 ```
 brvm_scraper/
   config.py       constantes (URL BOC, crawl-delay, connexions Mongo/MinIO)
+  horodatage.py   created_at et updated_at des lignes qui peuvent changer
   models.py       StockQuote + Bond (bulletin BOC) + DailyBar (OHLCV historique)
   boc.py          téléchargement + parsing par coordonnées
   validation.py   cohérence des cotations, rejet des barres douteuses -> lignes_ecartees (F01-04)
@@ -147,6 +148,7 @@ brvm_scraper/
   taux_change.py  cours du dollar en FCFA -> exchange_rates
   __main__.py     CLI d'ingestion (--store / --link)
 tests/            pytest + fixture BOC (boc_20260716.pdf)
+```
 
 Collections MongoDB : `market_data` (bulletin BOC, riche, 2018->présent), `ohlcv_daily`
 (série OHLCV historique), `instruments` (référentiel ticker -> nom, nombre de titres, flottant,
@@ -154,7 +156,16 @@ statuts, opérations sur titre), `corporate_events` (avis officiels), `dividends
 par exercice), `lignes_ecartees` (barres retirées des séries, avec leur motif), `bonds` (une
 fiche par obligation et par séance), `notations` (une fiche par note),
 `exchange_rates` (un cours du dollar par jour).
-Voir DECISIONS.md.
+
+Huit collections, dont les lignes peuvent être corrigées ou recalculées après coup, portent
+`created_at` et `updated_at` (en UTC) : `ohlcv_daily`, `indices_daily`, `bonds`, `instruments`,
+`dividends`, `fundamentals`, `data_quality` et `risk_scores`. `updated_at` ne bouge que si une valeur
+change. Sur une base plus ancienne, lancer une fois :
+
+```bash
+python -m brvm_scraper.horodatage
 ```
+
+Voir DECISIONS.md.
 
 _NB v1.1 : pas de Kafka (voir DECISIONS.md). Ingestion en batch quotidien (planificateur taskiq, voir `apps/agents`)._

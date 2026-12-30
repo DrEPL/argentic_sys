@@ -25,6 +25,7 @@ from pymongo.database import Database
 
 from .backfill import OHLCV_COLLECTION, fetch_github
 from .config import MONGO_DB, MONGO_URI
+from .horodatage import MODIFIE, ecrire
 
 COTE, SUSPENDU, RADIE = "cote", "suspendu", "radie"
 ABSENCES_RADIATION = 5  # bulletins consécutifs sans le titre avant de le dire radié
@@ -173,7 +174,7 @@ def actualiser(db: Database, debut: datetime | None = None) -> list[Statut]:
         apres = prolonger(base, [(s, etats.get(s)) for s in suivies])
         if apres == avant:
             continue
-        db["instruments"].update_one({"_id": fiche["_id"]}, {"$set": {"statuts": apres}})
+        db["instruments"].update_one({"_id": fiche["_id"]}, {"$set": {"statuts": apres}, **MODIFIE})
         connus = {(s["statut"], s["depuis"]) for s in avant}
         changements += [
             {"ticker": ticker, "statut": s["statut"], "depuis": f"{s['depuis']:%Y-%m-%d}"}
@@ -202,7 +203,9 @@ def charger_historique(db: Database, blob: bytes) -> dict[str, list[Statut]]:
     for ticker, avis in par_titre.items():
         barres = db[OHLCV_COLLECTION].find({"ticker": ticker}, {"date": 1}).sort("date", ASCENDING)
         statuts = reconstituer(avis, [b["date"] for b in barres], seances)
-        db["instruments"].update_one({"ticker": ticker}, {"$set": {"statuts": statuts}})
+        db["instruments"].bulk_write(
+            [ecrire({"ticker": ticker}, {"statuts": statuts}, creer=False)]
+        )
     actualiser(db)
     fiches = db["instruments"].find({"statuts.0": {"$exists": True}}).sort("ticker", ASCENDING)
     return {f["ticker"]: f["statuts"] for f in fiches}

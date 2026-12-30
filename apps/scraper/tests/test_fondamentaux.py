@@ -143,7 +143,8 @@ def test_ranger_fondamentaux(db: Database) -> None:
     bilan = ranger_fondamentaux(db, premier)
     assert (bilan["titres"], bilan["fiches"], bilan["sans_flottant"]) == (2, 3, [])
     assert (bilan["confirmes"], bilan["en_desaccord"]) == (1, [])
-    sib = db["instruments"].find_one({"ticker": "SIBC"}, {"_id": 0})
+    sans = {"_id": 0, "created_at": 0, "updated_at": 0}
+    sib = db["instruments"].find_one({"ticker": "SIBC"}, sans)
     assert sib == {
         "ticker": "SIBC",
         "nom": "SIB",

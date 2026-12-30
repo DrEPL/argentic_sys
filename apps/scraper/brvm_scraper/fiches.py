@@ -29,6 +29,7 @@ from .config import (
     MONGO_DB,
     MONGO_URI,
 )
+from .horodatage import ecrire
 
 FICHE_URL = "https://www.brvm.org/fr/emetteurs/societes-cotees/{slug}"
 FICHE_CACHE = Path("data/fiche_cache")
@@ -174,7 +175,7 @@ def enrich_instruments(
             continue
         info["fiche_slug"] = slug
         payload = {k: v for k, v in info.items() if v is not None}
-        ops.append(UpdateOne({"ticker": info["ticker"]}, {"$set": payload}, upsert=True))
+        ops.append(ecrire({"ticker": info["ticker"]}, payload))
         parsed += 1
         if verbose:
             jour = info["fiche_date"]

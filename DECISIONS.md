@@ -5,6 +5,55 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-30 : created_at et updated_at, là où une ligne peut changer
+
+**Décision** : huit collections portent maintenant `created_at` et `updated_at`, en UTC. Le critère est
+simple : une ligne qui peut être corrigée ou recalculée après sa création, sans autre date pour le
+savoir. Le même jour, 45 scores de fiabilité avaient un peu changé après un recalcul, et rien en base
+ne disait quand.
+
+| Collection | Ce qui la modifie après coup |
+|---|---|
+| `ohlcv_daily`, `indices_daily` | fractionnements, haut et bas complétés, correction par le bulletin |
+| `bonds` | échéance corrigée, rendement et duration recalculés |
+| `instruments` | nombre de titres, flottant, statut de cotation, opérations |
+| `dividends` | montant corrigé par un avis ou par le bulletin |
+| `fundamentals` | comptes corrigés à la source |
+| `data_quality`, `risk_scores` | recalcul après un bulletin tardif ou un changement de règle |
+
+**Collections laissées de côté** :
+- `market_data`, `exchange_rates`, `lignes_ecartees` : écrites une fois, elles ne changent plus. Leur
+  date et leur source suffisent.
+- `corporate_events` : copie du registre public, avec la date de publication de l'avis.
+- `notations` : une nouvelle note crée une nouvelle ligne, et les corrections passent par
+  `notations.csv`, suivi dans git.
+- `indicators` : entièrement recalculés depuis `ohlcv_daily`, qui porte les dates.
+- `batch_runs`, `alertes_internes`, `data_status` : elles ont déjà leur date (`maj`, `creee`,
+  `mis_a_jour`).
+
+**Règle** : `updated_at` ne bouge que si une valeur change. Le batch réécrit beaucoup de lignes à
+l'identique cinq fois par jour ; sans cette règle, la date donnerait toujours le dernier passage. La
+comparaison est faite par MongoDB, dans l'écriture elle-même. Deux cas ne comptent pas : la date de
+relevé et le PER des fondamentaux, qui bougent chaque jour sans que les comptes changent, et l'annonce
+d'un dividende que le bulletin répète à l'identique jusqu'au paiement. Les mesures de risque sont
+arrondies à six décimales avant d'être rangées : entre le PC (Windows) et le conteneur (Linux), les
+dernières décimales du calcul diffèrent sans que le score change.
+
+**Lignes déjà en base** : `created_at` vient de l'identifiant MongoDB, qui contient la date de création.
+La dernière modification n'avait pas été gardée : `updated_at` prend la date de l'ajout des deux champs.
+
+**Scores remis à jour** : l'essai a montré que les scores déjà en base n'avaient pas suivi les
+corrections de cours du 29/12/2026. La fiabilité et le Safety Score des dix séances du 11 au
+28/12/2026 ont été recalculés, et 47 scores d'essai du 19/08/2026, sans séance derrière, supprimés.
+À retenir : une correction de l'historique se termine par le recalcul des scores déjà en base.
+
+**À venir** : les comptes utilisateurs et les abonnements auront les deux champs dès leur création.
+
+**Décideurs** : Nick (30/12/2026), pour l'ajout « là où c'est nécessaire », le choix des collections et
+le recalcul des scores.
+
+---
+
 ## 2026-12-30 : État des données, contrôlé à chaque passage du batch
 
 **Décision** (F01-12) : `etat.py` relève pour 12 jeux de données la date la plus récente, la dernière

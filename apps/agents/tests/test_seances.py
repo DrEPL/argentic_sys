@@ -14,7 +14,7 @@ from pymongo.errors import PyMongoError
 from brvm_agents.config import MONGO_URI
 from brvm_agents.fiabilite import dividendes_non_confirmes, evaluer_et_stocker
 from brvm_agents.indicateurs import calculer_et_stocker
-from brvm_agents.safety import derniere_seance, noter_et_stocker
+from brvm_agents.safety import derniere_seance, noter_et_stocker, store_scores
 
 NOM_BASE = "brvm_test_seances"
 
@@ -49,6 +49,17 @@ def test_indice_un_jour_ferie_ne_compte_pas(db: Database) -> None:
     evaluer_et_stocker(db, ferie)
     note = db["data_quality"].find_one({"ticker": "TSTA"})
     assert note is not None and note["penalites"]["dernier_cours_ancien"] == 0
+
+
+def test_bruit_de_calcul_sans_effet_sur_la_date(db: Database) -> None:
+    jour = datetime(2026, 1, 1)
+    notes = pd.DataFrame(
+        {"beta": [0.7322202199344321, 2 / 3], "safety_score": [62.0, 71.5]}, index=["TSTA", "TSTB"]
+    )
+    store_scores(db, notes, jour)
+    db["risk_scores"].update_many({}, {"$set": {"updated_at": jour}})
+    store_scores(db, notes * (1 + 1e-15), jour)
+    assert db["risk_scores"].distinct("updated_at") == [jour]
 
 
 def test_dernier_dividende_paye_confirme_ou_non(db: Database) -> None:

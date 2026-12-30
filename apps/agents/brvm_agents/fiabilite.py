@@ -10,7 +10,8 @@ from datetime import datetime
 from typing import Any
 
 import pandas as pd
-from pymongo import ASCENDING, DESCENDING, UpdateOne
+from brvm_scraper.horodatage import ecrire
+from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 
 from .config import TRADING_DAYS
@@ -98,7 +99,7 @@ def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
             )
             if precedente and not precedente["fragile"]:
                 devenus.append(ticker)
-        ops.append(UpdateOne({"ticker": ticker, "date": seance}, {"$set": note}, upsert=True))
+        ops.append(ecrire({"ticker": ticker, "date": seance}, note))
     if ops:
         qualite.create_index([("ticker", ASCENDING), ("date", ASCENDING)], unique=True)
         qualite.bulk_write(ops, ordered=False)

@@ -19,6 +19,7 @@ from .config import (
     MONGO_DB,
     MONGO_URI,
 )
+from .horodatage import ecrire
 from .models import Bond, DailyBar, StockQuote
 
 DU_BOC = {"source.key": {"$regex": "^boc/"}}  # filtre des documents lus dans un BOC
@@ -71,9 +72,7 @@ class MongoStore:
             doc["date"] = datetime(bar.date.year, bar.date.month, bar.date.day)
             if source is not None:
                 doc["source"] = source
-            ops.append(
-                UpdateOne({"ticker": bar.ticker, "date": doc["date"]}, {"$set": doc}, upsert=True)
-            )
+            ops.append(ecrire({"ticker": bar.ticker, "date": doc["date"]}, doc))
         result = self.collection.bulk_write(ops, ordered=False)
         return {"inserted": result.upserted_count, "updated": result.modified_count}
 
@@ -103,9 +102,7 @@ class MongoStore:
             }
             if source is not None:
                 doc["source"] = source
-            ops.append(
-                UpdateOne({"code": bond.code, "date": doc["date"]}, {"$set": doc}, upsert=True)
-            )
+            ops.append(ecrire({"code": bond.code, "date": doc["date"]}, doc))
         result = self.collection.bulk_write(ops, ordered=False)
         return {"inserted": result.upserted_count, "updated": result.modified_count}
 

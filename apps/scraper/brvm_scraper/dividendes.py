@@ -22,10 +22,11 @@ from collections import Counter
 from datetime import datetime, timedelta
 from typing import Any
 
-from pymongo import ASCENDING, ReplaceOne
+from pymongo import ASCENDING
 from pymongo.database import Database
 
 from .config import MONGO_COLLECTION_MARKET
+from .horodatage import ecrire
 from .operations import Operation, charger_operations
 from .registre import verifier_registre
 
@@ -178,7 +179,8 @@ def noter_operations(
             continue
         boc = {**paiement, "seance": seance}
         exercice = paiement["date_paiement"].year - 1
-        connues = list(collection.find({"ticker": ticker}, {"_id": 0}))
+        sans_dates = {"_id": 0, "created_at": 0, "updated_at": 0}
+        connues = list(collection.find({"ticker": ticker}, sans_dates))
         fiche = next((f for f in connues if _meme_paiement(f, boc)), None)
         if fiche is None:
             if any(f["exercice"] == exercice for f in connues):
@@ -189,7 +191,10 @@ def noter_operations(
         if isinstance(connue, dict) and connue["seance"] > seance:
             continue
         cle = {"ticker": ticker, "exercice": fiche["exercice"]}
-        collection.replace_one(cle, _fusionner(fiche, boc), upsert=True)
+        # Le bulletin répète l'annonce jusqu'au paiement : identique, elle ne modifie pas la fiche.
+        repetee = isinstance(connue, dict) and {**connue, "seance": seance} == boc
+        ignorer = ("boc",) if repetee else ()
+        collection.bulk_write([ecrire(cle, _fusionner(fiche, boc), True, ignorer=ignorer)])
     return a_verifier
 
 
@@ -280,7 +285,7 @@ def ranger_dividendes(db: Database, blob: bytes) -> dict[str, int]:
 
     collection.bulk_write(
         [
-            ReplaceOne({"ticker": f["ticker"], "exercice": f["exercice"]}, f, upsert=True)
+            ecrire({"ticker": f["ticker"], "exercice": f["exercice"]}, f, remplacer=True)
             for f in fiches
         ],
         ordered=False,

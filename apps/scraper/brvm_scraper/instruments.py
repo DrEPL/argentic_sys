@@ -9,9 +9,10 @@ Usage : ``python -m brvm_scraper.instruments``
 
 from __future__ import annotations
 
-from pymongo import ASCENDING, MongoClient, UpdateOne
+from pymongo import ASCENDING, MongoClient
 
 from .config import MONGO_DB, MONGO_URI
+from .horodatage import ecrire
 
 
 def build_instruments(uri: str = MONGO_URI, db_name: str = MONGO_DB) -> int:
@@ -29,11 +30,7 @@ def build_instruments(uri: str = MONGO_URI, db_name: str = MONGO_DB) -> int:
     if pairs:
         instruments.bulk_write(
             [
-                UpdateOne(
-                    {"ticker": pair["_id"]},
-                    {"$set": {"ticker": pair["_id"], "nom": pair["nom"]}},
-                    upsert=True,
-                )
+                ecrire({"ticker": pair["_id"]}, {"ticker": pair["_id"], "nom": pair["nom"]})
                 for pair in pairs
             ]
         )
