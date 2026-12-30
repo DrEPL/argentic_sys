@@ -44,7 +44,7 @@ nomenclature, arrêtés en 2025, restent sur `/indices`.
 - L'historique des contrôles n'est pas gardé, seulement le dernier.
 - Si le PC est éteint, aucun contrôle ne tourne. Cette surveillance viendra avec le serveur.
 
-**Décideurs** : Nick (30/12/2026) pour le périmètre, seuils proposés à sa relecture.
+**Décideurs** : Nick (30/12/2026) pour le périmètre et les seuils, ajoutés au CDC (F01-12).
 
 ---
 

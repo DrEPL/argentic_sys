@@ -232,7 +232,7 @@ humaine, avec une fréquence paramétrable selon le type de données.
 | **F01-09** | Score de fiabilité des données par titre (0 à 100) : pénalités pour cours absent, dernier cours ancien, historique court, séances sans volume, cours figés, dividende non confirmé ; « fragile » sous 60 | MUST | Moyenne |
 | **F01-10** | Fondamentaux par titre : BNPA, PER, chiffre d'affaires, résultat net, dividende, nombre de titres, flottant, exercice de référence | MUST | Moyenne |
 | **F01-11** | Statut de cotation : suspensions, reprises, radiations, nouvelles admissions | MUST | Faible |
-| **F01-12** | État des données : date de dernière mise à jour et couverture de chaque jeu, contrôlées chaque jour | SHOULD | Faible |
+| **F01-12** | État des données : date de dernière mise à jour et couverture de chaque jeu, contrôlées chaque jour. Retard signalé au-delà de 7 jours pour les cotations et le cours du dollar, de 21 jours pour les avis, et après 3 jours sans mise à jour réussie pour les autres données de référence. Couverture (part des éléments attendus présents en base) signalée sous 90 %, ou dès qu'il manque un des 11 indices ; pas de seuil pour les notations, que les agences révisent souvent en retard | SHOULD | Faible |
 
 **Sources de données (révision v1.2) — vérifiées le 18/12/2026 :**
 
