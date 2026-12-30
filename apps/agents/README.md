@@ -1,9 +1,9 @@
 # apps/agents — Agents d'analyse et batch du soir
 
 Le **batch du soir** (taskiq, sans LLM) enchaîne la collecte du BOC, les indicateurs techniques, le
-score de fiabilité des données, la **prévision de volatilité**, le **Safety Score** et la **note des
-comptes**. (À venir, CDC v1.2 §4.3 : fourchettes de prix et Sentiment dans le batch, puis le
-Conseiller sous LangGraph.)
+score de fiabilité des données, la **prévision de volatilité** et ses **fourchettes de prix**, le
+**Safety Score** et la **note des comptes**. (À venir, CDC v1.2 §4.3 : Sentiment dans le batch, puis
+le Conseiller sous LangGraph.)
 
 ## Batch du soir (CDC §4.3.1)
 
@@ -12,7 +12,7 @@ Conseiller sous LangGraph.)
 | Collecte | `brvm_scraper.collecte` | `market_data`, `bonds`, `ohlcv_daily`, `indices_daily`, `data_quality`, `instruments` (statut de cotation, secteur), `dividends` |
 | Indicateurs | `indicateurs.py` | `indicators` |
 | Fiabilité | `fiabilite.py` | `data_quality` |
-| Prévision de volatilité | `volatilite.py` | `predictions` |
+| Prévision de volatilité et fourchettes de prix | `volatilite.py`, `fourchettes.py` | `predictions`, `calibrations` |
 | Safety Score et note des comptes | `safety.py`, `comptes.py` | `risk_scores` |
 | Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends` |
 | Notations | `brvm_scraper.notations` | `notations` |
@@ -165,8 +165,31 @@ La prévision est la moyenne, en variance, de deux estimations :
 - Les titres suspendus sont exclus.
 
 `predictions` garde une ligne par titre, séance et horizon : `volatilite`, `volatilite_historique` et
-`methode`. `--evaluer` rejoue les prévisions depuis 2012 et mesure leur erreur face à la volatilité
-historique seule.
+`methode`, et les trois prix de la fourchette. `--evaluer` rejoue les prévisions depuis 2012 et mesure
+leur erreur face à la volatilité historique seule, ainsi que la justesse des fourchettes.
+
+## Fourchettes de prix (CDC §2.2.2)
+
+Trois scénarios par titre à 5, 20 et 60 séances, en FCFA, tirés de la volatilité prévue. Ce sont des
+scénarios de risque, pas des objectifs de cours.
+
+| Champ | Scénario | Lecture |
+|---|---|---|
+| `prix_5` | bas | le cours finit plus bas 5 fois sur 100 |
+| `prix_50` | médian | le cours du jour, car le sens du cours ne se prévoit pas |
+| `prix_95` | haut | le cours finit plus haut 5 fois sur 100 |
+
+**Calcul** : la volatilité prévue donne le mouvement attendu d'ici l'horizon (30 % par an font 8,5 %
+sur 20 séances). La borne basse est à environ 1,3 fois ce mouvement et la borne haute à 1,8 fois.
+
+**Réglage des bornes** : une fois par semaine, le batch refait les prévisions des cinq dernières
+années, une par semaine et avec les seuls cours connus à leur date. Les bornes sont celles que 5 % des
+cours ont dépassées de chaque côté, tous titres confondus. Toutes les séances d'une semaine utilisent
+les bornes réglées à la dernière séance de la semaine d'avant.
+
+**Suivi** : `calibrations` garde une ligne par réglage et par horizon : `bas`, `haut`, et la justesse
+sur la dernière année (`previsions`, `dedans`, `sous`, `sur`). Une fourchette juste contient le cours
+dans 90 % des cas (`dedans`).
 
 ## Installation & usage
 
@@ -174,9 +197,9 @@ historique seule.
 pip install -e "apps/scraper[dev]" -e "apps/agents[dev]"     # depuis la racine, dans le venv
 python -m brvm_agents.safety          # fiabilité, Safety Score et note des comptes de la dernière séance
 python -m brvm_agents.safety --tout   # toutes les séances déjà notées, après une correction de l'historique
-python -m brvm_agents.volatilite            # prévision de volatilité de la dernière séance
-python -m brvm_agents.volatilite --tout     # toutes les séances déjà notées
-python -m brvm_agents.volatilite --evaluer  # erreur des prévisions sur le passé, sans rien ranger
+python -m brvm_agents.volatilite            # volatilité et fourchettes de la dernière séance
+python -m brvm_agents.volatilite --tout     # toutes les séances déjà notées, bornes comprises
+python -m brvm_agents.volatilite --evaluer  # justesse sur le passé, sans rien ranger (deux minutes)
 ```
 
 ## Tests
@@ -201,5 +224,6 @@ brvm_agents/
   safety.py     métriques de risque + Safety Score + stockage + CLI
   comptes.py    note des comptes, comparée au secteur
   volatilite.py  prévision de volatilité à 5, 20 et 60 séances (GARCH et historique)
+  fourchettes.py  scénarios de prix bas, médian et haut, bornes et justesse
 tests/          pytest (données synthétiques et base temporaire)
 ```

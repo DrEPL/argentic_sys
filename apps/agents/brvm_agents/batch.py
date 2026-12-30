@@ -1,10 +1,10 @@
 """Batch du soir, sans LLM, orchestré par taskiq (CDC §4.3.1 et §5.7).
 
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
-indicateurs, fiabilité, prévision de volatilité, Safety Score et note des comptes. Le Sentiment
-s'ajoutera à ``ETAPES``. Les avis officiels, les dividendes, les notations, les fondamentaux et le
-cours du dollar sont mis à jour en dernier, une fois les scores publiés. Le passage se termine par
-le contrôle de l'état des données.
+indicateurs, fiabilité, prévision de volatilité avec ses fourchettes de prix, Safety Score et note
+des comptes. Le Sentiment s'ajoutera à ``ETAPES``. Les avis officiels, les dividendes, les
+notations, les fondamentaux et le cours du dollar sont mis à jour en dernier, une fois les scores
+publiés. Le passage se termine par le contrôle de l'état des données.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -108,7 +108,7 @@ def etape_fiabilite(seance: str) -> dict[str, Any]:
 
 @broker.task(task_name="batch.volatilite")
 def etape_volatilite(seance: str) -> int:
-    """Volatilité attendue à 5, 20 et 60 séances dans ``predictions``."""
+    """Volatilité attendue et fourchettes de prix à 5, 20 et 60 séances dans ``predictions``."""
     with _base() as db:
         return len(volatilite.prevoir_et_stocker(db, datetime.fromisoformat(seance)))
 

@@ -5,6 +5,56 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-31 : Fourchettes de prix, bornes réglées chaque semaine sur cinq ans
+
+**Décision** (F02-A2, CDC §2.2.2) : chaque prévision de volatilité donne trois scénarios de prix à 5, 20
+et 60 séances, rangés sur la même ligne de `predictions` : `prix_5`, `prix_50` et `prix_95`. Les bornes
+sont réglées une fois par semaine sur les prévisions rejouées des cinq dernières années, tous titres
+confondus. Elles sont gardées dans une nouvelle collection, `calibrations`, avec leur justesse sur la
+dernière année.
+
+**Demandé par le CDC** : des fourchettes à 5, 50 et 95 % tirées de la volatilité prévue, un taux de
+couverture proche du niveau annoncé, un réentraînement hebdomadaire et un suivi de la calibration.
+
+**Justesse** : part des cours finis dans leur fourchette (90 % attendus), sur environ 30 000 prévisions
+par horizon rejouées de 2012 à 2026, chacune avec les seuls cours connus à sa date :
+
+| Horizon | Dedans | Sous la borne basse | Sur la borne haute | Pire année | Meilleure année |
+|---|---|---|---|---|---|
+| 5 séances | 90,1 % | 4,7 % | 5,2 % | 85 % (2026) | 93 % (2023) |
+| 20 séances | 90,2 % | 4,6 % | 5,2 % | 82 % (2026) | 95 % (2022) |
+| 60 séances | 89,7 % | 4,7 % | 5,6 % | 81 % (2026) | 97 % (2022) |
+
+**Choix faits là où le CDC ne dit rien** :
+- **Scénario médian** : le cours du jour. Le CDC écarte toute prévision du sens, et depuis 2012 le cours
+  finit sous celui du jour dans 47 à 51 % des cas selon l'horizon (les cours inchangés comptent pour
+  moitié).
+- **Bornes mesurées, pas théoriques** : la loi normale donne 90,5 %, 89,4 % et 87,7 %. Elle est trop
+  étroite à 60 séances, surtout vers le haut.
+- **Cinq ans de recul** : de un à dix ans essayés. Moins de cinq ans donne des fourchettes trop étroites
+  à 60 séances, dix ans des fourchettes trop larges.
+- **Mêmes bornes pour tous les titres** : un réglage par titre, essayé aussi, rapproche les titres des
+  90 % (écart moyen de 3,7 points au lieu de 4,8 à 60 séances) mais ne réduit l'erreur des bornes que de
+  2 %. La version simple est gardée, ce réglage pourra être ajouté.
+- **MLflow**, cité par le CDC pour ce suivi, n'est pas ajouté : `calibrations` suffit à deux bornes par
+  horizon.
+
+**Limites** :
+- La justesse est bonne en moyenne, moins par année et par titre. En 2026, les cours ont davantage bougé
+  que prévu, dans les deux sens : 87 %, 83 % et 80 % dedans sur la dernière année. À 60 séances, la part
+  va de 73 % (BICB) à 98 % (SGBC) selon le titre.
+- Un titre en repli sur sa volatilité historique a des fourchettes trop étroites : 82 % à 60 séances.
+- Un détachement de dividende prévu pendant l'horizon n'est pas déduit du cours.
+- Le tableau vient des données publiques. Sur la base complète, `--evaluer` donne 90,0 %, 90,1 % et
+  89,6 %. Il rejoue maintenant une prévision par semaine au lieu d'une toutes les 20 séances. L'erreur de
+  la volatilité change de moins de 0,1 point.
+- La première séance de la semaine prend 20 à 40 secondes de plus, le temps de régler les bornes. Les
+  autres restent sous la seconde (cible du CDC : 30 secondes par jour).
+
+**Décideurs** : Nick (31/12/2026) pour le périmètre, choix de méthode proposés à sa relecture.
+
+---
+
 ## 2026-12-31 : Prévision de volatilité, moyenne du GARCH et de l'historique
 
 **Décision** (F02-A2, CDC §2.2.2) : `volatilite.py` prévoit chaque soir la volatilité de chaque titre à

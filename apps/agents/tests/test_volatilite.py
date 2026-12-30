@@ -13,12 +13,14 @@ from pymongo.errors import PyMongoError
 
 from brvm_agents.config import MONGO_URI
 from brvm_agents.volatilite import (
+    CALIBRATIONS,
     COLLECTION,
     HORIZONS,
     ajuster_garch,
     evaluer,
     prevoir,
     prevoir_et_stocker,
+    rejouer,
 )
 
 NOM_BASE = "brvm_test_volatilite"
@@ -100,11 +102,17 @@ def test_evaluation_sur_un_garch() -> None:
         {f"T{g}": _cours(_simuler(2000, 0.3, 0.95, graine=g), jours) for g in range(8)}
     )
     cours.loc[jours[-200] :, "T0"] = np.nan  # radié : plus rien à constater ensuite
-    bilan = evaluer(cours, jours[600].to_pydatetime())
+    rejeu = rejouer(cours, 1200)
+    bilan = evaluer(rejeu)
     assert bilan.index.tolist() == list(HORIZONS)
-    assert bilan.loc[60, "previsions"] < bilan.loc[5, "previsions"] < 8 * 70
+    assert bilan.loc[60, "previsions"] < bilan.loc[5, "previsions"] < 8 * 160
     assert bilan.loc[5, "erreur_volatilite"] < bilan.loc[5, "erreur_volatilite_historique"]
     assert bilan.loc[5, "titres_mieux_prevus"] >= 7
+    # L'écart est le rendement constaté, divisé par le mouvement attendu.
+    ligne = rejeu[(rejeu["ticker"] == "T1") & (rejeu["horizon"] == 20)].iloc[0]
+    debut, fin = cours["T1"].iloc[[ligne["position"], ligne["position"] + 20]]
+    attendu = ligne["volatilite"] * np.sqrt(20 / 252)
+    assert ligne["ecart"] == pytest.approx(np.log(fin / debut) / attendu)
 
 
 @pytest.fixture
@@ -137,6 +145,13 @@ def test_previsions_rangees(db: Database) -> None:
     attendu = [(t, h) for t in ("TSTA", "TSTB") for h in HORIZONS]
     assert [(ligne["ticker"], ligne["horizon"]) for ligne in lignes] == attendu
     assert lignes[0]["methode"] == "garch" and lignes[0]["volatilite"] > 0
+    assert all(ligne["prix_5"] < ligne["prix_50"] < ligne["prix_95"] for ligne in lignes)
+    assert lignes[0]["prix_50"] == pytest.approx(cours.iloc[-1])
+
+    # Les deux séances sont dans la même semaine : bornes réglées une fois, le vendredi d'avant.
+    reglages = list(db[CALIBRATIONS].find())
+    assert [(r["date"], r["horizon"]) for r in reglages] == [(jours[-5], h) for h in HORIZONS]
+    assert all(r["bas"] < 0 < r["haut"] and 0 < r["dedans"] <= 1 for r in reglages)
 
     # Refait à l'identique : rien ne change. Un titre suspendu depuis perd ses prévisions.
     prevoir_et_stocker(db, jours[-1])

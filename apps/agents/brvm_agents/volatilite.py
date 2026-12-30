@@ -8,7 +8,9 @@ la moyenne de deux estimations :
   quelques séances, puis la volatilité revient vers sa moyenne.
 
 Un titre trop peu coté pour le GARCH garde sa seule volatilité historique. Les prévisions sont
-rangées dans ``predictions``, une ligne par titre, séance et horizon.
+rangées dans ``predictions``, une ligne par titre, séance et horizon, avec les fourchettes de prix
+qui en sont tirées (``fourchettes.py``). Les bornes de ces fourchettes sont réglées une fois par
+semaine et gardées dans ``calibrations``, avec leur justesse constatée.
 
 Usage : ``python -m brvm_agents.volatilite [--tout | --evaluer]``
 """
@@ -16,7 +18,7 @@ Usage : ``python -m brvm_agents.volatilite [--tout | --evaluer]``
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -25,14 +27,16 @@ from brvm_scraper.statuts import titres_cotes
 from pymongo import ASCENDING, MongoClient
 from pymongo.database import Database
 
-from . import fiabilite
+from . import fiabilite, fourchettes
 from .config import MONGO_DB, MONGO_URI, TRADING_DAYS
 from .safety import MIN_OBS, derniere_seance
 
 COLLECTION = "predictions"
+CALIBRATIONS = "calibrations"
 HORIZONS = (5, 20, 60)  # séances de marché
 FENETRE = 1000  # séances utilisées par le GARCH, environ quatre ans
 COTATIONS_MIN = 250  # séances cotées dans la fenêtre, sans quoi pas de GARCH
+PAS = 5  # une prévision rejouée par semaine
 # Couples (alpha, persistance) essayés : poids du dernier rendement, et part de l'écart à la
 # moyenne qui reste d'une séance à la suivante.
 _ALPHAS = (0.02, 0.04, 0.06, 0.08, 0.1, 0.13, 0.16, 0.2, 0.25, 0.3, 0.4)
@@ -119,31 +123,114 @@ def _cours(db: Database, tickers: set[str], seances: pd.DatetimeIndex) -> pd.Dat
     return tableau.pivot(index="date", columns="ticker", values="close").reindex(seances)
 
 
-def prevoir_et_stocker(db: Database, seance: datetime) -> pd.DataFrame:
-    """Calcule et range les prévisions des titres cotés à ``seance`` (clé titre, date, horizon)."""
+def _calendrier(db: Database, seance: datetime) -> pd.DatetimeIndex:
+    """Séances de marché jusqu'à ``seance``."""
     calendrier = fiabilite.calendrier_marche(db, seance)
     if calendrier.empty:
         raise RuntimeError("Aucune séance de marché : lancer le backfill des cours et des indices.")
-    previsions = prevoir(_cours(db, titres_cotes(db, seance), calendrier[-FENETRE - 1 :]))
-    collection = db[COLLECTION]
-    cle = [("ticker", ASCENDING), ("date", ASCENDING), ("horizon", ASCENDING)]
-    collection.create_index(cle, unique=True)
+    return calendrier
+
+
+def _seance_de_reglage(calendrier: pd.DatetimeIndex, seance: datetime) -> datetime:
+    """Dernière séance de la semaine d'avant : ses bornes servent toute la semaine."""
+    lundi = seance - timedelta(days=seance.weekday())
+    return calendrier[calendrier < lundi][-1].to_pydatetime()
+
+
+def _ranger(
+    db: Database, nom: str, cle: list[str], seance: datetime, tableau: pd.DataFrame
+) -> None:
+    """Écrit les lignes de ``tableau``, datées de ``seance``, sous une clé unique."""
+    db[nom].create_index([(champ, ASCENDING) for champ in cle], unique=True)
     # Arrondi : d'une machine à l'autre, les dernières décimales diffèrent.
-    lignes = [ligne | {"date": seance} for ligne in previsions.round(6).to_dict("records")]
+    lignes = [ligne | {"date": seance} for ligne in tableau.round(6).to_dict("records")]
     if lignes:
-        collection.bulk_write(
-            [ecrire({c: ligne[c] for c, _ in cle}, ligne, remplacer=True) for ligne in lignes]
+        db[nom].bulk_write(
+            [
+                ecrire({champ: ligne[champ] for champ in cle}, ligne, remplacer=True)
+                for ligne in lignes
+            ]
         )
-    titres = sorted({ligne["ticker"] for ligne in lignes})
-    collection.delete_many({"date": seance, "ticker": {"$nin": titres}})
+
+
+def prevoir_et_stocker(db: Database, seance: datetime) -> pd.DataFrame:
+    """Calcule et range les prévisions et les fourchettes des titres cotés à ``seance``."""
+    calendrier = _calendrier(db, seance)
+    reglage = _seance_de_reglage(calendrier, seance)
+    calibration = pd.DataFrame(list(db[CALIBRATIONS].find({"date": reglage})))
+    if calibration.empty:
+        calibration = calibrer_et_stocker(db, reglage)
+    cours = _cours(db, titres_cotes(db, seance), calendrier[-FENETRE - 1 :])
+    previsions = fourchettes.appliquer(
+        prevoir(cours), cours.ffill().iloc[-1], calibration.set_index("horizon")
+    )
+    _ranger(db, COLLECTION, ["ticker", "date", "horizon"], seance, previsions)
+    titres = sorted(previsions["ticker"].unique())
+    db[COLLECTION].delete_many({"date": seance, "ticker": {"$nin": titres}})
     return previsions
 
 
-def evaluer(cours: pd.DataFrame, debut: datetime, pas: int = 20) -> pd.DataFrame:
-    """Rejoue les prévisions sur le passé, toutes les ``pas`` séances depuis ``debut``.
+def calibrer_et_stocker(db: Database, seance: datetime) -> pd.DataFrame:
+    """Règle les bornes des fourchettes à ``seance``, et range leur justesse sur la dernière année.
 
-    Chaque prévision n'utilise que les cours connus à sa date. Elle est comparée à la volatilité
-    constatée ensuite, et à la volatilité historique simple (critère de succès du CDC §2.2.2).
+    Tous les titres comptent, même radiés ou suspendus depuis.
+    """
+    calendrier = _calendrier(db, seance)
+    cours = _cours(db, set(db["ohlcv_daily"].distinct("ticker")), calendrier)
+    fin = len(cours) - 1
+    suivi = fin - fourchettes.SUIVI
+    rejeu = rejouer(cours, suivi - fourchettes.MEMOIRE - max(HORIZONS))
+    calibration = fourchettes.bornes(rejeu, fin).join(fourchettes.couverture(rejeu, suivi))
+    calibration = calibration.reset_index()
+    _ranger(db, CALIBRATIONS, ["date", "horizon"], seance, calibration)
+    return calibration
+
+
+def rejouer(cours: pd.DataFrame, debut: int = 0) -> pd.DataFrame:
+    """Refait les prévisions passées, une par semaine, et relève ce qui s'est produit ensuite.
+
+    Chaque prévision n'utilise que les cours connus à sa date.
+
+    Parameters
+    ----------
+    cours : DataFrame
+        Clôtures, comme pour ``prevoir``.
+    debut : int
+        Rang de la première séance à rejouer.
+
+    Returns
+    -------
+    DataFrame
+        Colonnes de ``prevoir``, plus ``position`` (rang de la séance), ``constatee`` (volatilité
+        constatée) et ``ecart`` (rendement constaté, divisé par le mouvement attendu).
+    """
+    # Après la dernière cotation d'un titre radié ou suspendu, il n'y a plus rien à constater.
+    journal = pd.DataFrame(np.log(cours.ffill(limit_area="inside")))
+    carres = journal.diff() ** 2
+    lignes = []
+    for i in range(len(cours) - 1 - min(HORIZONS), max(debut, 0) - 1, -PAS):
+        prevues = prevoir(cours.iloc[: i + 1])
+        for horizon in HORIZONS:
+            fin = i + horizon
+            if fin < len(cours) and not prevues.empty:
+                rendement = journal.iloc[fin] - journal.iloc[i]
+                variance = carres.iloc[i + 1 : fin + 1].mean().where(rendement.notna())
+                lot = prevues[prevues["horizon"] == horizon]
+                attendu = fourchettes.mouvement(lot).where(lot["volatilite"] > 0)
+                lignes.append(
+                    lot.assign(
+                        position=i,
+                        constatee=lot["ticker"].map(np.sqrt(TRADING_DAYS * variance)),
+                        ecart=lot["ticker"].map(rendement) / attendu,
+                    )
+                )
+    return pd.concat(lignes, ignore_index=True).dropna(subset=["constatee"])
+
+
+def evaluer(rejeu: pd.DataFrame) -> pd.DataFrame:
+    """Erreur des prévisions face à la volatilité constatée ensuite.
+
+    Elle est comparée à celle de la volatilité historique simple (critère de succès du CDC §2.2.2).
 
     Returns
     -------
@@ -151,20 +238,7 @@ def evaluer(cours: pd.DataFrame, debut: datetime, pas: int = 20) -> pd.DataFrame
         Par horizon : nombre de prévisions, erreur absolue moyenne de la prévision et de la
         volatilité historique, en points de volatilité, et nombre de titres mieux prévus.
     """
-    # Après la dernière cotation d'un titre radié ou suspendu, il n'y a plus rien à constater.
-    constates = pd.DataFrame(np.log(cours.ffill(limit_area="inside"))).diff() ** 2
-    premiere = len(cours[cours.index < pd.Timestamp(debut)])
-    lignes = []
-    for i in range(premiere, len(cours) - min(HORIZONS), pas):
-        prevues = prevoir(cours.iloc[: i + 1])
-        for horizon in HORIZONS:
-            suite = constates.iloc[i + 1 : i + 1 + horizon]
-            if len(suite) == horizon:
-                variance = suite.mean().where(suite.notna().all())
-                constatee = prevues["ticker"].map(np.sqrt(TRADING_DAYS * variance))
-                lot = prevues[prevues["horizon"] == horizon].assign(constatee=constatee)
-                lignes.append(lot.dropna())
-    tout = pd.concat(lignes)
+    tout = rejeu.copy()
     for colonne in ("volatilite", "volatilite_historique"):
         tout[f"erreur_{colonne}"] = 100 * (tout[colonne] - tout["constatee"]).abs()
     erreurs = ["erreur_volatilite", "erreur_volatilite_historique"]
@@ -180,27 +254,37 @@ def evaluer(cours: pd.DataFrame, debut: datetime, pas: int = 20) -> pd.DataFrame
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="brvm-volatilite",
-        description="Prévoit la volatilité des actions à 5, 20 et 60 séances.",
+        description="Prévoit la volatilité des actions et leurs fourchettes de prix.",
     )
     choix = parser.add_mutually_exclusive_group()
     choix.add_argument("--tout", action="store_true", help="Refaire toutes les séances déjà notées")
     choix.add_argument(
         "--evaluer",
         action="store_true",
-        help="Mesurer l'erreur des prévisions sur les cours depuis 2012, sans rien ranger",
+        help="Mesurer la justesse des prévisions sur les cours depuis 2012, sans rien ranger",
     )
     args = parser.parse_args(argv)
 
     client: MongoClient = MongoClient(MONGO_URI)
     db = client[MONGO_DB]
+    calendrier = _calendrier(db, derniere_seance(db))
     if args.evaluer:
-        calendrier = fiabilite.calendrier_marche(db, derniere_seance(db))
         cours = _cours(db, set(db["ohlcv_daily"].distinct("ticker")), calendrier)
-        print(evaluer(cours, datetime(2012, 1, 1)).round(2).to_string())
         client.close()
+        debut = len(calendrier[calendrier < datetime(2012, 1, 1)])
+        rejeu = rejouer(cours, debut - fourchettes.MEMOIRE - max(HORIZONS))
+        print("Volatilité : erreur moyenne en points, et nombre de titres mieux prévus")
+        print(evaluer(rejeu[rejeu["position"] >= debut]).round(2).to_string())
+        print("\nFourchettes : part des cours finis dedans (90 % attendus), sous et sur les bornes")
+        print(fourchettes.couverture(rejeu, debut).round(3).to_string())
         return 0
 
-    seances = sorted(db["risk_scores"].distinct("date")) if args.tout else [derniere_seance(db)]
+    seances = [derniere_seance(db)]
+    if args.tout:
+        seances = sorted(db["risk_scores"].distinct("date"))
+        for reglage in sorted({_seance_de_reglage(calendrier, seance) for seance in seances}):
+            bilan = calibrer_et_stocker(db, reglage).round(3)
+            print(f"Bornes réglées au {reglage:%d/%m/%Y} :\n{bilan.to_string(index=False)}")
     previsions = pd.DataFrame()
     for seance in seances:
         previsions = prevoir_et_stocker(db, seance)
@@ -213,6 +297,11 @@ def main(argv: list[str] | None = None) -> int:
     tableau.insert(0, "un an", previsions.groupby("ticker")["volatilite_historique"].first())
     print("\nVolatilité annualisée, en % : sur l'année passée, puis prévue à 5, 20 et 60 séances")
     print((100 * tableau.sort_values(5)).round(1).to_string())
+    prix = previsions.pivot(index="ticker", columns="horizon", values=["prix_5", "prix_95"])
+    prix = prix.swaplevel(axis=1).sort_index(axis=1)
+    prix.insert(0, "cours", previsions.groupby("ticker")["prix_50"].first())
+    print("\nFourchettes de prix en FCFA : scénarios bas et haut à 5, 20 et 60 séances")
+    print(prix.to_string(float_format="%.0f"))
     return 0
 
 
