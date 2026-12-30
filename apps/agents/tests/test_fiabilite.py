@@ -30,6 +30,11 @@ def test_introduction_recente_penalisee_pour_historique_seulement() -> None:
     assert note["penalites"]["historique_court"] == 15
 
 
+def test_dividende_non_confirme() -> None:
+    note = evaluer(_barres(CALENDRIER), CALENDRIER, dividende_confirme=False)
+    assert note["score"] == 90 and note["penalites"]["dividende_non_confirme"] == 10
+
+
 def test_sans_volume() -> None:
     note = evaluer(_barres(CALENDRIER, volume=0.0), CALENDRIER)
     assert note["penalites"]["seances_sans_volume"] == 25

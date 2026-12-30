@@ -10,8 +10,9 @@ récente à cette date (ou la plus récente disponible si le paramètre est omis
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from datetime import date as Date
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -32,6 +33,7 @@ from .models import (
     StatutPeriode,
     StockDetail,
     StockSummary,
+    TauxChange,
 )
 
 app = FastAPI(
@@ -93,6 +95,27 @@ def _to_bar(doc: dict) -> OhlcvBar:
         close=doc["close"],
         volume=doc["volume"],
     )
+
+
+def _barres_action(db: Database, docs: list[dict]) -> list[OhlcvBar]:
+    """Barres de la plus ancienne à la plus récente, avec la clôture en dollars.
+
+    Le cours du dollar est celui du jour ou, à défaut, le dernier publié avant.
+    """
+    if not docs:
+        return []
+    debut = docs[-1]["date"] - timedelta(days=10)
+    taux = list(
+        db["exchange_rates"].find({"devise": "USD", "date": {"$gte": debut}}).sort("date", 1)
+    )
+    dates = [t["date"] for t in taux]
+    barres = []
+    for doc in reversed(docs):
+        barre = _to_bar(doc)
+        if rang := bisect_right(dates, doc["date"]):
+            barre.close_usd = round(barre.close / taux[rang - 1]["fcfa"], 4)
+        barres.append(barre)
+    return barres
 
 
 def _indices(db: Database) -> list[IndexItem]:
@@ -188,7 +211,7 @@ def stock_detail(
         ],
         notations=_notations(db, ticker),
         **_statut_actuel(statuts),
-        history=[_to_bar(d) for d in reversed(docs)],
+        history=_barres_action(db, docs),
     )
 
 
@@ -207,7 +230,7 @@ def stock_history(
     )
     if not docs:
         raise HTTPException(status_code=404, detail=f"Pas d'historique pour {ticker.upper()}")
-    return [_to_bar(d) for d in reversed(docs)]
+    return _barres_action(db, docs)
 
 
 @app.get("/stocks/{ticker}/scores", response_model=list[ScorePoint])
@@ -283,7 +306,7 @@ def index_history(
 
 @app.get("/market", response_model=MarketSummary)
 def market(db: Database = Depends(get_db)) -> MarketSummary:
-    """Résumé marché : indices + plus fortes hausses et baisses de la dernière séance."""
+    """Résumé marché : indices, dollar, plus fortes hausses et baisses de la dernière séance."""
     day = _as_of(db, "market_data", None)
     names = {d["ticker"]: d.get("nom") for d in db["instruments"].find({}, {"_id": 0})}
     movers: list[dict] = []
@@ -304,8 +327,10 @@ def market(db: Database = Depends(get_db)) -> MarketSummary:
             variation_jour_pct=d.get("variation_jour_pct"),
         )
 
+    dollar = db["exchange_rates"].find_one({"devise": "USD"}, sort=[("date", DESCENDING)])
     return MarketSummary(
         date=day.date() if day is not None and hasattr(day, "date") else day,
+        dollar=TauxChange(**dollar) if dollar else None,
         indices=_indices(db),
         hausses=[mv(d) for d in movers[:5]],
         baisses=[mv(d) for d in movers[-5:][::-1]],

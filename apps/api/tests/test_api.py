@@ -28,6 +28,7 @@ def _barre(ticker: str, jour: datetime, cours: float) -> dict:
 
 
 def _remplir(db: Database) -> None:
+    db["exchange_rates"].insert_one({"devise": "USD", "date": SEANCE, "fcfa": 600.0})
     db["instruments"].insert_many([{"ticker": t, "nom": f"Société {t}"} for t in COURS])
     suspension = {"statut": "suspendu", "depuis": SEANCE, "avis": "270-2026", "document": "a.pdf"}
     db["instruments"].update_one({"ticker": "ETIT"}, {"$set": {"statuts": [suspension]}})
@@ -136,6 +137,9 @@ def test_stock_detail() -> None:
     detail = resp.json()
     assert detail["ticker"] == "SNTS"
     assert [b["close"] for b in detail["history"]] == [100.0, 105.0]
+    # Aucun cours du dollar n'est connu avant la séance.
+    assert [b["close_usd"] for b in detail["history"]] == [None, 0.175]
+    assert client.get("/stocks/SNTS/history").json() == detail["history"]
     assert [(o["date"], o["facteur"]) for o in detail["operations"]] == [("2026-07-16", 0.1)]
     assert [n["long_terme"] for n in detail["notations"]] == ["AAA"]
 
@@ -192,4 +196,5 @@ def test_market() -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["date"] == "2026-07-16" and data["indices"]
+    assert data["dollar"] == {"date": "2026-07-16", "fcfa": 600.0}
     assert data["hausses"][0]["ticker"] == "SNTS" and data["baisses"][0]["ticker"] == "NTLC"

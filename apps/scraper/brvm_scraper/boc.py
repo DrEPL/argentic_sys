@@ -52,10 +52,27 @@ MOIS = (
 _DATE_BULLETIN_RE = re.compile(
     rf"(\d{{1,2}})(?:er)?\s+({'|'.join(MOIS)})\s+(\d{{4}})", re.IGNORECASE
 )
-# Indices de marché affichés en tête du bulletin -> code de la collection indices_daily.
-_INDICES_ENTETE = {
-    "BRVMC": re.compile(r"BRVM COMPOSITE\s+(\d[\d ]*,\d+)"),
+# Indices de la première page -> code de la collection indices_daily. Dans les tableaux par
+# compartiment et par secteur, le nombre de sociétés précède la valeur.
+_TABLEAU = {
+    "BRVMPR": "BRVM-PRESTIGE",
+    "BRVMPA": "BRVM-PRINCIPAL",
+    "BRVM-TEL": "BRVM - TELECOMMUNICATIONS",
+    "BRVM-CD": "BRVM - CONSOMMATION DISCRETIONNAIRE",
+    "BRVM-SF": "BRVM - SERVICES FINANCIERS",
+    "BRVM-CB": "BRVM - CONSOMMATION DE BASE",
+    "BRVM-IN": "BRVM - INDUSTRIELS",
+    "BRVM-EN": "BRVM - ENERGIE",
+    "BRVM-SP": "BRVM - SERVICES PUBLICS",
+}
+_INDICES = {
     "BRVM30": re.compile(r"BRVM 30\s+(\d[\d ]*,\d+)"),
+    **{
+        code: re.compile(rf"^{nom}(?: \(\*+\))? \d+ (\d[\d ]*,\d+) ", re.MULTILINE)
+        for code, nom in _TABLEAU.items()
+    },
+    # En dernier : la collecte s'en sert pour marquer une séance complète.
+    "BRVMC": re.compile(r"BRVM COMPOSITE\s+(\d[\d ]*,\d+)"),
 }
 # Mentions écrites à la place des cours (légende du bulletin) -> motif du journal de collecte.
 MENTIONS = {"SP": "suspendu", "NC": "non_cote"}
@@ -329,12 +346,12 @@ def lire_capitalisation(pdf_bytes: bytes) -> float | None:
 
 
 def parse_entete(pdf_bytes: bytes) -> tuple[Date | None, dict[str, float]]:
-    """Lit la première page du BOC : date imprimée et niveau des indices de marché.
+    """Lit la première page du BOC : date imprimée et niveau des onze indices.
 
     Returns
     -------
     tuple[date | None, dict[str, float]]
-        Date de la séance (None si illisible) et valeurs par code d'indice (BRVMC, BRVM30).
+        Date de la séance (None si illisible) et valeurs par code d'indice.
     """
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         texte = pdf.pages[0].extract_text() or ""
@@ -343,7 +360,7 @@ def parse_entete(pdf_bytes: bytes) -> tuple[Date | None, dict[str, float]]:
         mois = MOIS.index(trouve.group(2).lower()) + 1
         jour = Date(int(trouve.group(3)), mois, int(trouve.group(1)))
     indices: dict[str, float] = {}
-    for code, motif in _INDICES_ENTETE.items():
+    for code, motif in _INDICES.items():
         valeur = _to_float(m.group(1)) if (m := motif.search(texte)) else None
         if valeur:
             indices[code] = valeur

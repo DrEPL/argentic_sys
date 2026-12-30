@@ -206,6 +206,10 @@ def test_montant_ramene_au_titre_d_aujourd_hui(db: Database) -> None:
         }
     )
     anciennes = {"date_detachement": "2025-07-30", "date_paiement": "2025-07-31"}
-    ranger_dividendes(db, _blob(_source(), _source(exercice=2024, **anciennes)))
+    paye = {"ticker": "SIBC", "date": SEANCE, "dernier_dividende_date": datetime(2025, 7, 31)}
+    db["market_data"].insert_one({**paye, "dernier_dividende_net": 50.0})
+    ranger_dividendes(db, _blob(_source(), _source(exercice=2024, dividende_net=100, **anciennes)))
     assert _fiche(db, "SIBC", 2024)["facteur_ajustement"] == 0.5
+    # Le BOC divise aussi l'ancien dividende.
+    assert _fiche(db, "SIBC", 2024)["confirme"] is True
     assert _fiche(db, "SIBC")["facteur_ajustement"] == 1

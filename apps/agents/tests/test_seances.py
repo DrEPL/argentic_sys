@@ -12,7 +12,7 @@ from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
 from brvm_agents.config import MONGO_URI
-from brvm_agents.fiabilite import evaluer_et_stocker
+from brvm_agents.fiabilite import dividendes_non_confirmes, evaluer_et_stocker
 from brvm_agents.indicateurs import calculer_et_stocker
 from brvm_agents.safety import derniere_seance, noter_et_stocker
 
@@ -49,6 +49,32 @@ def test_indice_un_jour_ferie_ne_compte_pas(db: Database) -> None:
     evaluer_et_stocker(db, ferie)
     note = db["data_quality"].find_one({"ticker": "TSTA"})
     assert note is not None and note["penalites"]["dernier_cours_ancien"] == 0
+
+
+def test_dernier_dividende_paye_confirme_ou_non(db: Database) -> None:
+    def fiche(ticker: str, annee: int, origine: str, confirme: bool | None) -> dict:
+        return {
+            "ticker": ticker,
+            "exercice": annee - 1,
+            "date_paiement": datetime(annee, 6, 30),
+            "origine_montant": origine,
+            "confirme": confirme,
+        }
+
+    db["dividends"].insert_many(
+        [
+            fiche("AVIS", 2026, "avis", None),
+            fiche("RETROUVE", 2026, "calendrier", True),
+            fiche("CALENDRIER", 2025, "avis", True),
+            fiche("CALENDRIER", 2026, "calendrier", None),
+            fiche("DESACCORD", 2026, "calendrier", False),
+            fiche("FUTUR", 2026, "boc", None),
+            fiche("FUTUR", 2027, "calendrier", None),
+        ]
+    )
+    assert dividendes_non_confirmes(db, datetime(2026, 12, 24)) == {"CALENDRIER", "DESACCORD"}
+    # Avant le paiement, le dividende ne compte pas encore.
+    assert dividendes_non_confirmes(db, datetime(2025, 12, 24)) == set()
 
 
 @pytest.mark.parametrize("tout", [True, False])

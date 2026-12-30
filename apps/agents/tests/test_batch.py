@@ -235,7 +235,12 @@ def test_reference_non_mise_a_jour_sans_bloquer(banc: Banc) -> None:
 
     # L'échec des avis n'empêche pas de mettre à jour les fondamentaux.
     documents = ["https://brvm/sonatel.pdf"]
-    attendu = {"avis et dividendes": None, "notations": documents, "fondamentaux": {}}
+    attendu = {
+        "avis et dividendes": None,
+        "notations": documents,
+        "fondamentaux": {},
+        "cours du dollar": {},
+    }
     assert asyncio.run(deux_passages()) == [attendu, attendu]
     assert [d["message"] for d in banc.boite.docs.values()] == [
         "avis et dividendes : mise à jour impossible, dépôt public injoignable",

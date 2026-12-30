@@ -5,6 +5,47 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-30 : Finitions du Collecteur, indices, cours en dollars et dividende non confirmé
+
+**Décision** (CDC §2.2.1, §1.3.1 et F01-09) : la collecte range chaque jour les 11 indices du bulletin,
+les cours peuvent être lus en dollars, et le score de fiabilité tient compte du dernier dividende.
+
+**Indices** : la première page du bulletin donne le Composite, le BRVM-30, le Prestige, le Principal et
+les 7 secteurs de la nomenclature 2025. Seuls les deux premiers étaient gardés. Les codes sont ceux du
+dépôt public, pour prolonger les séries existantes. Les indices « Total Return » ne sont pas gardés,
+le CDC ne les demande pas.
+
+**Cours du dollar** : le CDC cite le taux de change de la BCEAO. Sa page ne montre qu'un jour à la fois
+et n'offre pas de fichier. `taux_change.py` refait donc son calcul : la parité fixe de l'euro (655,957
+FCFA) divisée par le cours euro-dollar de la Banque centrale européenne, arrondie au centime. Le
+résultat est identique au cours publié par la BCEAO aux trois dates comparées (24, 28 et 29/12/2026).
+La série de la BCE remonte à 1999 et s'obtient en une requête. Elle est dans la nouvelle collection
+`exchange_rates`, mise à jour par le batch après les scores.
+
+La clôture en dollars (`close_usd`) est calculée par l'API à la lecture, avec le cours du jour ou, à
+défaut, le dernier publié avant. Elle n'est pas stockée : un fractionnement change toute la série en
+FCFA, et une copie en dollars deviendrait fausse.
+
+**Dividende non confirmé** : 10 points de pénalité quand le montant du dernier dividende payé n'a que
+le calendrier de la BRVM pour source, sans avis lu, sans annonce du bulletin et sans montant égal dans
+la colonne « Dernier dividende payé ». Exemple : SEMC, 14,40 F au calendrier et 14 F au bulletin.
+C'est la plus faible des pénalités : elle ne touche pas les cours, sur lesquels reposent les scores.
+Un titre qui n'a jamais versé de dividende n'est pas pénalisé. Après un fractionnement, le bulletin
+divise aussi l'ancien dividende : la comparaison en tient maintenant compte (SIVC, 630 F payés en
+2017, 63 F au bulletin depuis la division du titre par dix).
+
+**Limites** :
+- Dans la source publique, l'indice des services publics (BRVM-SP) s'arrête en janvier 2025 et ne
+  reprend qu'en novembre 2026. Les bulletins de cette période permettraient de combler le trou.
+- Si la BRVM renomme un indice de compartiment ou de secteur, il manque sans alerte. Ce contrôle
+  relève de l'état des données (F01-12).
+- La BCE ne publie rien les week-ends et ses jours fériés : le dernier cours connu est alors repris.
+
+**Décideurs** : Nick (30/12/2026) pour le périmètre, source du dollar et poids de la pénalité proposés à
+sa relecture.
+
+---
+
 ## 2026-12-29 : Obligations, échéancier reconstitué, rendement, duration et notations
 
 **Décision** (F01-05) : `bonds.py` lit maintenant toutes les colonnes du tableau des obligations.

@@ -1,8 +1,7 @@
 """Score de fiabilité des données par titre, de 0 à 100 (CDC F01-09).
 
 Part de 100 et retire des points, sur les 252 dernières séances de marché (calendrier du BRVM
-Composite). « Fragile » sous 60. La pénalité « dividende non confirmé » du CDC attend la
-collection ``dividends``.
+Composite). « Fragile » sous 60.
 """
 
 from __future__ import annotations
@@ -24,11 +23,14 @@ PENALITES = {
     "historique_court": 20,
     "seances_sans_volume": 25,
     "cours_figes": 15,
+    "dividende_non_confirme": 10,
 }
 RETARD_MAX = 10  # séances de retard au-delà desquelles la pénalité est entière
 
 
-def evaluer(df: pd.DataFrame, calendrier: pd.DatetimeIndex) -> dict[str, Any]:
+def evaluer(
+    df: pd.DataFrame, calendrier: pd.DatetimeIndex, dividende_confirme: bool = True
+) -> dict[str, Any]:
     """Note un titre à partir de ses barres (close, volume) et du calendrier de marché."""
     fenetre = calendrier[-TRADING_DAYS:]
     cotees = fenetre[fenetre >= df.index[0]]  # une introduction récente n'est pas une absence
@@ -40,10 +42,26 @@ def evaluer(df: pd.DataFrame, calendrier: pd.DatetimeIndex) -> dict[str, Any]:
         "historique_court": 1 - min(len(df) / TRADING_DAYS, 1.0),
         "seances_sans_volume": float((recentes["volume"] == 0).mean()) if len(recentes) else 1.0,
         "cours_figes": float((recentes["close"].diff() == 0).mean()) if len(recentes) else 1.0,
+        "dividende_non_confirme": 0.0 if dividende_confirme else 1.0,
     }
     penalites = {nom: round(PENALITES[nom] * part, 1) for nom, part in parts.items()}
     score = round(max(0.0, 100 - sum(penalites.values())), 1)
     return {"score": score, "fragile": score < SEUIL_FRAGILE, "penalites": penalites}
+
+
+def dividendes_non_confirmes(db: Database, seance: datetime) -> set[str]:
+    """Titres dont le montant du dernier dividende payé n'a que le calendrier pour source.
+
+    Un montant est confirmé s'il vient d'un avis ou d'une annonce du BOC, ou si la colonne
+    « Dernier dividende payé » du BOC donne le même.
+    """
+    fiches = db["dividends"].find({"date_paiement": {"$lte": seance}})
+    dernieres = {f["ticker"]: f for f in fiches.sort("date_paiement", ASCENDING)}
+    return {
+        ticker
+        for ticker, fiche in dernieres.items()
+        if fiche["origine_montant"] == "calendrier" and not fiche["confirme"]
+    }
 
 
 def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
@@ -56,6 +74,7 @@ def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
     cotees = set(db["ohlcv_daily"].distinct("date"))
     calendrier = pd.DatetimeIndex(sorted({d["date"] for d in marche} & cotees))
     qualite = db["data_quality"]
+    non_confirmes = dividendes_non_confirmes(db, seance)
     ops, fragiles, devenus = [], [], []
     for ticker in db["ohlcv_daily"].distinct("ticker"):
         barres = pd.DataFrame(
@@ -70,7 +89,7 @@ def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
         )
         if barres.empty:
             continue
-        note = evaluer(barres.set_index("date"), calendrier)
+        note = evaluer(barres.set_index("date"), calendrier, ticker not in non_confirmes)
         if note["fragile"]:
             fragiles.append(ticker)
             precedente = qualite.find_one(

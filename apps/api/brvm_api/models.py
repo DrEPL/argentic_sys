@@ -24,6 +24,14 @@ class OhlcvBar(BaseModel):
     low: float
     close: float
     volume: float
+    close_usd: float | None = None  # actions seulement
+
+
+class TauxChange(BaseModel):
+    """Cours de référence du dollar en FCFA."""
+
+    date: Date
+    fcfa: float
 
 
 class StatutPeriode(BaseModel):
@@ -114,6 +122,7 @@ class MoverItem(BaseModel):
 
 class MarketSummary(BaseModel):
     date: Date | None = None
+    dollar: TauxChange | None = None
     indices: list[IndexItem]
     hausses: list[MoverItem]
     baisses: list[MoverItem]

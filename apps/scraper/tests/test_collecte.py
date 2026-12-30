@@ -78,8 +78,19 @@ def db() -> Iterator[Database]:
 def test_entete_du_bulletin() -> None:
     jour, indices = parse_entete(FIXTURE.read_bytes())
     assert jour == SEANCE
-    assert indices["BRVMC"] == pytest.approx(479.92)
-    assert "BRVM30" in indices
+    assert indices == {
+        "BRVMC": 479.92,
+        "BRVM30": 228.34,
+        "BRVMPR": 175.23,
+        "BRVMPA": 364.82,
+        "BRVM-TEL": 112.06,
+        "BRVM-CD": 194.15,
+        "BRVM-SF": 232.96,
+        "BRVM-CB": 281.87,
+        "BRVM-IN": 223.05,
+        "BRVM-EN": 162.73,
+        "BRVM-SP": 216.0,
+    }
 
 
 def test_jours_recents_hors_week_end() -> None:
@@ -145,7 +156,7 @@ def test_collecte_idempotente(db: Database) -> None:
     )
     tailles = {c: db[c].count_documents({}) for c in collections}
     assert premier["cotations"] == tailles["ohlcv_daily"] == 47
-    assert tailles["indices_daily"] == 2 and tailles["bonds"] > 100
+    assert tailles["indices_daily"] == 11 and tailles["bonds"] > 100
     assert premier["ecart_capitalisation"] is None  # aucun nombre de titres en base
     # Seul l'émetteur connu des avis a sa fiche ; les quatre autres annonces sont à vérifier.
     assert tailles["dividends"] == 1 and len(premier["dividendes_a_verifier"]) == 4

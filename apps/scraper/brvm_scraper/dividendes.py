@@ -269,12 +269,14 @@ def ranger_dividendes(db: Database, blob: bytes) -> dict[str, int]:
             for p in payes.get(fiche["ticker"], [])
             if abs(p["date"] - fiche["date_paiement"]) <= ECART_PAIEMENT
         ]
-        fiche["net_boc"] = proches[-1] if proches else None
-        fiche["confirme"] = _proches(fiche["net"], proches[-1]) if proches else None
+        facteur = _facteur_ajustement(fiche, operations.get(fiche["ticker"], []))
+        net, net_boc = fiche["net"], proches[-1] if proches else None
+        # Après un fractionnement, le BOC divise aussi les anciens dividendes.
+        ajuste = net * facteur if net is not None else None
+        fiche["net_boc"] = net_boc
+        fiche["confirme"] = _proches(net, net_boc) or _proches(ajuste, net_boc) if proches else None
         fiche["anomalies_dates"] = anomalies_dates(fiche)
-        fiche["facteur_ajustement"] = _facteur_ajustement(
-            fiche, operations.get(fiche["ticker"], [])
-        )
+        fiche["facteur_ajustement"] = facteur
 
     collection.bulk_write(
         [

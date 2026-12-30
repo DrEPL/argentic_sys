@@ -2,8 +2,8 @@
 
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
 indicateurs, fiabilité et Safety Score. Le Prédicteur et le Sentiment s'ajouteront à ``ETAPES``.
-Les avis officiels, les dividendes, les notations et les fondamentaux sont mis à jour en dernier,
-une fois les scores publiés.
+Les avis officiels, les dividendes, les notations, les fondamentaux et le cours du dollar sont mis à
+jour en dernier, une fois les scores publiés.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 
-from brvm_scraper import avis, fondamentaux, notations
+from brvm_scraper import avis, fondamentaux, notations, taux_change
 from brvm_scraper.collecte import collecter
 from brvm_scraper.storage import ObjectStore
 from pymongo import MongoClient
@@ -113,7 +113,7 @@ def etape_safety_score(seance: str) -> int:
 
 @broker.task(task_name="batch.avis")
 def etape_avis() -> dict[str, Any]:
-    """Avis officiels et dividendes, sans archiver les PDF. Aucun score n'en dépend encore."""
+    """Avis officiels et dividendes, sans archiver les PDF."""
     with _base() as db:
         return avis.mettre_a_jour(db, ObjectStore())
 
@@ -132,6 +132,13 @@ def etape_fondamentaux() -> dict[str, Any]:
         return fondamentaux.mettre_a_jour(db, ObjectStore())
 
 
+@broker.task(task_name="batch.taux_change")
+def etape_taux_change() -> int:
+    """Cours du dollar en FCFA."""
+    with _base() as db:
+        return taux_change.mettre_a_jour(db)
+
+
 # Étapes de calcul, dans l'ordre, après la collecte.
 ETAPES: list[tuple[str, Etape]] = [
     ("indicateurs", etape_indicateurs),
@@ -143,6 +150,7 @@ REFERENCES: list[tuple[str, Etape]] = [
     ("avis et dividendes", etape_avis),
     ("notations", etape_notations),  # après les avis, qui signalent les nouvelles notes
     ("fondamentaux", etape_fondamentaux),
+    ("cours du dollar", etape_taux_change),
 ]
 
 
