@@ -5,11 +5,12 @@ des Valeurs Mobilières** (BRVM, 8 pays UEMOA, 48 sociétés cotées).
 
 ## État
 
-Le scraper, le Safety Score (v1), la note des comptes, l'API de lecture, une première version du batch du soir, ses
-alertes par email, le statut de cotation, les avis officiels, les dividendes, les fondamentaux,
-les cours en dollars, l'ajustement des fractionnements, le rejet des cours douteux, le rendement et
-la notation des obligations et l'intégration continue existent. Le
-Prédicteur, le Sentiment, le Conseiller, le dashboard et les notifications restent à construire. Les deux spikes sont terminés : seuls leurs rapports sont conservés.
+Le scraper, le Safety Score (v1), la note des comptes, la prévision de volatilité, l'API de lecture,
+une première version du batch du soir, ses alertes par email, le statut de cotation, les avis
+officiels, les dividendes, les fondamentaux, les cours en dollars, l'ajustement des fractionnements,
+le rejet des cours douteux, le rendement et la notation des obligations et l'intégration continue
+existent. Les fourchettes de prix, le Sentiment, le Conseiller, le dashboard et les notifications
+restent à construire. Les deux spikes sont terminés : seuls leurs rapports sont conservés.
 
 - **Cahier des charges** : [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md), v1.2 (agents en deux couches, taskiq, LangGraph, OpenFGA)
 - **Décisions structurantes** : [`DECISIONS.md`](DECISIONS.md)
@@ -22,7 +23,7 @@ Prédicteur, le Sentiment, le Conseiller, le dashboard et les notifications rest
 apps/
   api/            Backend FastAPI (REST + WebSocket)
   agents/         Batch d'agents (taskiq) + Conseiller (LangGraph)
-  ml/             Modèles de volatilité, pipelines ML
+  ml/             Pipelines ML (la prévision de volatilité est dans agents/)
   scraper/        Ingestion BOC (pdfplumber), backfill, fiches, RSS
   web/            Frontend Next.js 14
   notifications/  Alertes multi-canal (taskiq + Twilio)

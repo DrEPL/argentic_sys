@@ -1,8 +1,9 @@
 # apps/agents — Agents d'analyse et batch du soir
 
 Le **batch du soir** (taskiq, sans LLM) enchaîne la collecte du BOC, les indicateurs techniques, le
-score de fiabilité des données, le **Safety Score** et la **note des comptes**.
-(À venir, CDC v1.2 §4.3 : Prédicteur et Sentiment dans le batch, puis le Conseiller sous LangGraph.)
+score de fiabilité des données, la **prévision de volatilité**, le **Safety Score** et la **note des
+comptes**. (À venir, CDC v1.2 §4.3 : fourchettes de prix et Sentiment dans le batch, puis le
+Conseiller sous LangGraph.)
 
 ## Batch du soir (CDC §4.3.1)
 
@@ -11,6 +12,7 @@ score de fiabilité des données, le **Safety Score** et la **note des comptes**
 | Collecte | `brvm_scraper.collecte` | `market_data`, `bonds`, `ohlcv_daily`, `indices_daily`, `data_quality`, `instruments` (statut de cotation, secteur), `dividends` |
 | Indicateurs | `indicateurs.py` | `indicators` |
 | Fiabilité | `fiabilite.py` | `data_quality` |
+| Prévision de volatilité | `volatilite.py` | `predictions` |
 | Safety Score et note des comptes | `safety.py`, `comptes.py` | `risk_scores` |
 | Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends` |
 | Notations | `brvm_scraper.notations` | `notations` |
@@ -70,7 +72,7 @@ docker compose --profile batch exec batch-worker python -m brvm_agents.alertes  
 
 ## État des données (CDC F01-12)
 
-À la fin de chaque passage, le batch relève pour 12 jeux de données la date la plus récente, la
+À la fin de chaque passage, le batch relève pour 13 jeux de données la date la plus récente, la
 dernière mise à jour et la couverture, avec la liste de ce qui manque. L'équipe reçoit une alerte
 quand un jeu prend du retard ou devient incomplet. L'API les donne sur `/data-status`. Pour les
 contrôler et les afficher tout de suite :
@@ -145,12 +147,36 @@ dividende nul 0. Entre les deux, les points sont proportionnels.
 `comptes` garde le détail : exercice, part des poids disponibles (`couverture`) et, pour chaque critère,
 la valeur, la médiane, le groupe comparé et les points.
 
+## Prévision de volatilité (CDC §2.2.2)
+
+Volatilité attendue de chaque titre coté sur les 5, 20 et 60 prochaines séances, annualisée. Elle dit
+de combien le cours peut bouger, jamais dans quel sens.
+
+La prévision est la moyenne, en variance, de deux estimations :
+- la **volatilité historique** sur un an ;
+- un modèle **GARCH(1,1)** propre au titre, estimé sur quatre ans (1 000 séances) : après des séances
+  agitées, il prévoit encore de l'agitation, puis un retour vers la moyenne du titre.
+
+**Règles** :
+- Avec moins de 250 cotations sur quatre ans, le titre garde sa seule volatilité historique (`methode`
+  vaut alors `historique`). Sous 60 rendements, il n'a pas de prévision.
+- Une séance sans cotation compte comme une séance sans mouvement.
+- Le modèle est ajusté à chaque séance, en une seconde pour toute la cote.
+- Les titres suspendus sont exclus.
+
+`predictions` garde une ligne par titre, séance et horizon : `volatilite`, `volatilite_historique` et
+`methode`. `--evaluer` rejoue les prévisions depuis 2012 et mesure leur erreur face à la volatilité
+historique seule.
+
 ## Installation & usage
 
 ```bash
 pip install -e "apps/scraper[dev]" -e "apps/agents[dev]"     # depuis la racine, dans le venv
 python -m brvm_agents.safety          # fiabilité, Safety Score et note des comptes de la dernière séance
 python -m brvm_agents.safety --tout   # toutes les séances déjà notées, après une correction de l'historique
+python -m brvm_agents.volatilite            # prévision de volatilité de la dernière séance
+python -m brvm_agents.volatilite --tout     # toutes les séances déjà notées
+python -m brvm_agents.volatilite --evaluer  # erreur des prévisions sur le passé, sans rien ranger
 ```
 
 ## Tests
@@ -174,5 +200,6 @@ brvm_agents/
   etat.py       date et couverture de chaque jeu de données (F01-12)
   safety.py     métriques de risque + Safety Score + stockage + CLI
   comptes.py    note des comptes, comparée au secteur
+  volatilite.py  prévision de volatilité à 5, 20 et 60 séances (GARCH et historique)
 tests/          pytest (données synthétiques et base temporaire)
 ```

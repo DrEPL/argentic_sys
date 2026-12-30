@@ -44,7 +44,7 @@ def _remplir(db: Database) -> None:
             {"ticker": "TSTS", **complets, "statuts": suspension},
         ]
     )
-    for collection in ("market_data", "ohlcv_daily", "indicators", "risk_scores"):
+    for collection in ("market_data", "ohlcv_daily", "indicators", "predictions", "risk_scores"):
         db[collection].insert_many([{"ticker": t, "date": SEANCE} for t in ("TSTA", "TSTB")])
     db["data_quality"].insert_many(
         [

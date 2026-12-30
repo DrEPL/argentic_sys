@@ -48,6 +48,7 @@ JEUX = {
     "obligations": Jeu("obligations"),
     "indicateurs": Jeu("indicateurs techniques"),
     "fiabilite": Jeu("scores de fiabilité"),
+    "volatilite": Jeu("prévisions de volatilité"),
     "safety_score": Jeu("Safety Score"),
     "avis": Jeu("avis officiels", "avis et dividendes", age_max=21),
     "dividendes": Jeu("dividendes", "avis et dividendes"),
@@ -61,6 +62,7 @@ PAR_SEANCE: dict[str, tuple[str, dict[str, Any]]] = {
     "historique": ("ohlcv_daily", {}),
     "indicateurs": ("indicators", {}),
     "fiabilite": ("data_quality", {"score": {"$exists": True}}),
+    "volatilite": ("predictions", {}),
     "safety_score": ("risk_scores", {}),
 }
 

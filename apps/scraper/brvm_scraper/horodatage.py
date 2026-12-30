@@ -26,6 +26,7 @@ COLLECTIONS = (
     "fundamentals",
     "data_quality",
     "risk_scores",
+    "predictions",
 )
 MODIFIE = {"$currentDate": {"updated_at": True}}  # à joindre à une modification directe
 # Un identifiant MongoDB contient sa date de création. Une ligne nouvelle n'en a pas encore.

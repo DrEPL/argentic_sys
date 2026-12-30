@@ -5,6 +5,55 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-31 : Prévision de volatilité, moyenne du GARCH et de l'historique
+
+**Décision** (F02-A2, CDC §2.2.2) : `volatilite.py` prévoit chaque soir la volatilité de chaque titre à
+5, 20 et 60 séances. La prévision est la moyenne, en variance, de la volatilité historique sur un an et
+d'un GARCH(1,1) propre au titre. Elle est rangée dans `predictions` (titre, séance, horizon), prévue par
+le CDC §4.4.1.
+
+**Demandé par le CDC** : un GARCH(1,1) par titre, un repli sur la volatilité historique pour les titres
+peu liquides, et un gain mesuré face à la volatilité historique simple.
+
+**Pourquoi une moyenne** : seul, le GARCH fait mieux que l'historique à 5 séances, mais pas à 60. La
+moyenne des deux fait mieux aux trois horizons. Erreur moyenne en points de volatilité, sur 7 500
+prévisions par horizon rejouées de 2012 à 2026, chacune avec les seuls cours connus à sa date :
+
+| Horizon | Historique seule | GARCH seul | Moyenne | Titres mieux prévus |
+|---|---|---|---|---|
+| 5 séances | 21,1 | 20,1 | 20,4 | 40 sur 47 |
+| 20 séances | 13,7 | 13,5 | 13,3 | 36 sur 47 |
+| 60 séances | 10,0 | 10,0 | 9,7 | 36 sur 47 |
+
+**Choix faits là où le CDC ne dit rien** :
+- **Repli** : moins de 250 cotations sur les quatre ans du modèle. Entre 250 et 500, la moyenne fait
+  encore mieux que l'historique. Au 29/12/2026, seul BBGC, coté depuis septembre, est en repli.
+- **Séance sans cotation** : comptée comme une séance sans mouvement, puisque l'horizon est en séances de
+  marché.
+- **Ajustement du modèle** : la variance moyenne est celle des quatre ans, et les deux autres paramètres
+  sont cherchés parmi 121 couples. Le calcul tient en numpy, en une seconde pour toute la cote (cible du
+  CDC : 30 secondes). La bibliothèque `arch`, citée par le CDC, n'est pas ajoutée : sur 38 dates
+  depuis 2018, elle ne fait pas mieux, elle prévoit parfois une volatilité presque nulle (ETIT, SEMC),
+  et elle amène scipy et statsmodels.
+- **Réentraînement** : le modèle est ajusté à chaque séance, ce qui couvre le réentraînement
+  hebdomadaire du CDC.
+- **Emplacement** : dans `apps/agents`, avec les autres étapes du batch, et non dans `apps/ml`.
+
+**Limites** :
+- Le gain est réel mais modeste, environ 3 % d'erreur en moins. Une bonne part de l'erreur vient de la
+  volatilité constatée elle-même, très variable sur 5 séances.
+- Les chiffres ci-dessus viennent des données publiques. Sur la base complète, `--evaluer` donne une
+  erreur de 20,37 points contre 21,04 à 5 séances, 13,18 contre 13,55 à 20 et 9,67 contre 10,01 à 60.
+- Les cours ne sont pas corrigés des dividendes : un détachement compte comme une baisse.
+
+**Reste à décider** : le CDC §2.2.2 dit que la volatilité prévue « alimente le Safety Score », alors que
+son tableau §2.2.3 définit la métrique par l'écart-type des rendements passés. Le Safety Score reste sur
+la volatilité passée tant que Nick n'a pas tranché.
+
+**Décideurs** : Nick (30/12/2026) pour le périmètre, choix de méthode proposés à sa relecture.
+
+---
+
 ## 2026-12-30 : Alerte de bulletin introuvable retirée quand il arrive
 
 **Décision** (F04-07) : si un bulletin en retard arrive avant l'envoi de l'email, son alerte est
