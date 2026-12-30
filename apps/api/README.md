@@ -14,10 +14,10 @@ rate limiting, plans SaaS.
 |---|---|---|
 | GET | `/health` | État + volumétrie des collections |
 | GET | `/data-status` | État de chaque jeu de données : date, dernière mise à jour, couverture, éléments manquants |
-| GET | `/stocks?date=&secteur=` | Actions + Safety Score et statut de cotation, classées, titres radiés exclus ; filtres date (état au JJ) et secteur |
-| GET | `/stocks/{ticker}?days=N` | Fiche : score, métriques de risque, historique récent, suspensions et reprises, opérations sur titre, notations |
+| GET | `/stocks?date=&secteur=` | Actions + Safety Score, sa fiabilité et statut de cotation, classées (« lecture incomplète » après les autres), titres radiés exclus ; filtres date (état au JJ) et secteur |
+| GET | `/stocks/{ticker}?days=N` | Fiche : score et sa fiabilité, métriques de risque et de liquidité, historique récent, suspensions et reprises, opérations sur titre, notations |
 | GET | `/stocks/{ticker}/history?days=N` | Historique OHLCV, avec la clôture en dollars (`close_usd`) |
-| GET | `/stocks/{ticker}/scores` | Courbe de sûreté (score au fil des calculs) |
+| GET | `/stocks/{ticker}/scores` | Courbe de sûreté (score et fiabilité, séance par séance) |
 | GET | `/bonds?date=&type=` | Obligations d'une séance : échéance, cours, rendement, duration ; filtres date et type (souveraine, institution, entreprise, fctc, sukuk, convertible) |
 | GET | `/bonds/{code}` | Détail d'une obligation et notes de son émetteur |
 | GET | `/indices` | Indices BRVM + dernier niveau |

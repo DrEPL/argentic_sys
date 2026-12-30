@@ -11,6 +11,7 @@ from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
+from brvm_agents import safety
 from brvm_agents.config import MONGO_URI
 from brvm_agents.fiabilite import dividendes_non_confirmes, evaluer_et_stocker
 from brvm_agents.indicateurs import calculer_et_stocker
@@ -31,24 +32,90 @@ def db() -> Iterator[Database]:
     client.close()
 
 
+JOURS = [j.to_pydatetime() for j in pd.bdate_range(end="2026-12-24", periods=300)]
+
+
+def _serie(ticker: str, dates: list[datetime]) -> list[dict]:
+    return [
+        {
+            "ticker": ticker,
+            "date": j,
+            **dict.fromkeys(("high", "low", "close"), 100.0 + i % 7),
+            "volume": 10.0,
+        }
+        for i, j in enumerate(dates)
+    ]
+
+
+def _remplir(db: Database, *tickers: str) -> None:
+    """Titres cotés à toutes les séances, avec le Composite et le BRVM-30."""
+    for ticker in tickers:
+        db["ohlcv_daily"].insert_many(_serie(ticker, JOURS))
+    db["instruments"].insert_many([{"ticker": t} for t in tickers])
+    db["indices_daily"].insert_many(_serie("BRVMC", JOURS) + _serie("BRVM30", JOURS))
+
+
 def test_indice_un_jour_ferie_ne_compte_pas(db: Database) -> None:
-    jours = [j.to_pydatetime() for j in pd.bdate_range(end="2026-12-24", periods=300)]
+    jours = JOURS
     ferie = datetime(2026, 12, 25)
-
-    def serie(ticker: str, dates: list[datetime]) -> list[dict]:
-        return [
-            {"ticker": ticker, "date": j, "close": 100.0 + i % 7, "volume": 10.0}
-            for i, j in enumerate(dates)
-        ]
-
-    db["ohlcv_daily"].insert_many(serie("TSTA", jours) + serie("TSTB", jours))
-    db["indices_daily"].insert_many(serie("BRVMC", [*jours, ferie]))
+    _remplir(db, "TSTA", "TSTB")
+    db["indices_daily"].insert_many(_serie("BRVMC", [ferie]))
 
     assert derniere_seance(db) == jours[-1]
     assert len(noter_et_stocker(db, derniere_seance(db))) == 2
     evaluer_et_stocker(db, ferie)
     note = db["data_quality"].find_one({"ticker": "TSTA"})
     assert note is not None and note["penalites"]["dernier_cours_ancien"] == 0
+
+
+def test_seuls_les_titres_suspendus_sont_exclus(db: Database) -> None:
+    _remplir(db, "TSTA", "TSTB", "TSTS")
+    suspension = [{"statut": "suspendu", "depuis": JOURS[-10]}]
+    db["instruments"].update_one({"ticker": "TSTS"}, {"$set": {"statuts": suspension}})
+    # TSTB est coté, mais n'a pas été échangé à la dernière séance.
+    db["ohlcv_daily"].delete_one({"ticker": "TSTB", "date": JOURS[-1]})
+
+    assert set(noter_et_stocker(db, JOURS[-11]).index) == {"TSTA", "TSTB", "TSTS"}
+    assert set(noter_et_stocker(db, JOURS[-1]).index) == {"TSTA", "TSTB"}
+    note = db["risk_scores"].find_one({"ticker": "TSTB", "date": JOURS[-1]})
+    assert note is not None and note["frequence_cotation"] == round(251 / 252, 6)
+
+
+def test_beta_contre_le_composite_avant_le_brvm_30(db: Database) -> None:
+    _remplir(db, "TSTA")
+    noter_et_stocker(db, JOURS[-1])
+    db["indices_daily"].delete_many({"ticker": "BRVM30", "date": {"$lt": JOURS[-200]}})
+    noter_et_stocker(db, JOURS[-2])
+    indices = {d["date"]: d["indice_beta"] for d in db["risk_scores"].find()}
+    assert indices == {JOURS[-1]: "BRVM30", JOURS[-2]: "BRVMC"}
+
+
+def test_titre_introduit_depuis_peu(db: Database) -> None:
+    _remplir(db, "TSTA")
+    db["ohlcv_daily"].insert_many(_serie("NEUF", JOURS[-30:]))
+    db["instruments"].insert_one({"ticker": "NEUF"})
+    evaluer_et_stocker(db, JOURS[-1])
+    note = noter_et_stocker(db, JOURS[-1]).loc["NEUF"]
+    # Ses absences d'avant l'introduction ne comptent pas, mais seule la liquidité est connue.
+    assert note["frequence_cotation"] == 1 and pd.isna(note["volatilite"])
+    assert note["safety_score"] == round(note["liquidite"], 1)
+    assert note["lecture_incomplete"]
+
+
+def test_recalcul_de_toutes_les_seances(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _remplir(db, "TSTA", "TSTB")
+    ancienne = {"safety_score": 1.0, "metrique_retiree": 1.0}
+    db["risk_scores"].insert_many(
+        [{"ticker": t, "date": j, **ancienne} for t in ("TSTA", "RADIE") for j in JOURS[-2:]]
+    )
+    monkeypatch.setattr(safety, "MONGO_DB", NOM_BASE)
+    assert safety.main(["--tout"]) == 0
+    notes = list(db["risk_scores"].find())
+    assert {(n["ticker"], n["date"]) for n in notes} == {
+        (t, j) for t in ("TSTA", "TSTB") for j in JOURS[-2:]
+    }
+    # La fiabilité des données est refaite avant le score, et les anciens champs disparaissent.
+    assert all(n["fiabilite"] is not None and "metrique_retiree" not in n for n in notes)
 
 
 def test_bruit_de_calcul_sans_effet_sur_la_date(db: Database) -> None:

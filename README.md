@@ -5,7 +5,7 @@ des Valeurs Mobilières** (BRVM, 8 pays UEMOA, 48 sociétés cotées).
 
 ## État
 
-Le scraper, le Safety Score (v0), l'API de lecture, une première version du batch du soir, ses
+Le scraper, le Safety Score (v1), l'API de lecture, une première version du batch du soir, ses
 alertes par email, le statut de cotation, les avis officiels, les dividendes, les fondamentaux,
 les cours en dollars, l'ajustement des fractionnements, le rejet des cours douteux, le rendement et
 la notation des obligations et l'intégration continue existent. Le

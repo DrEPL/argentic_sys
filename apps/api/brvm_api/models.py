@@ -16,6 +16,8 @@ class StockSummary(BaseModel):
     statut: str = "cote"  # cote, suspendu ou radie
     statut_depuis: Date | None = None
     safety_score: float | None = None
+    fiabilite: float | None = None  # sur 100 : données et part des métriques disponibles
+    lecture_incomplete: bool | None = None  # fiabilité trop basse pour conclure
 
 
 class OhlcvBar(BaseModel):
@@ -97,6 +99,8 @@ class IndexItem(BaseModel):
 class ScorePoint(BaseModel):
     date: Date
     safety_score: float
+    fiabilite: float | None = None
+    lecture_incomplete: bool | None = None
 
 
 class BondDetail(BondItem):

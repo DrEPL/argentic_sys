@@ -50,6 +50,16 @@ def evaluer(
     return {"score": score, "fragile": score < SEUIL_FRAGILE, "penalites": penalites}
 
 
+def calendrier_marche(db: Database, seance: datetime) -> pd.DatetimeIndex:
+    """Séances de marché jusqu'à ``seance``, d'après le BRVM Composite.
+
+    Un point d'indice sans aucun cours d'action n'est pas une séance (jour férié dans la source).
+    """
+    points = db["indices_daily"].find({"ticker": "BRVMC", "date": {"$lte": seance}}, {"date": 1})
+    cotees = set(db["ohlcv_daily"].distinct("date"))
+    return pd.DatetimeIndex(sorted({p["date"] for p in points} & cotees))
+
+
 def dividendes_non_confirmes(db: Database, seance: datetime) -> set[str]:
     """Titres dont le montant du dernier dividende payé n'a que le calendrier pour source.
 
@@ -70,10 +80,7 @@ def evaluer_et_stocker(db: Database, seance: datetime) -> dict[str, Any]:
 
     ``devenus_fragiles`` : titres fragiles qui ne l'étaient pas à leur note précédente (F04-07).
     """
-    marche = db["indices_daily"].find({"ticker": "BRVMC", "date": {"$lte": seance}}, {"date": 1})
-    # Un point d'indice sans aucun cours d'action n'est pas une séance (jour férié dans la source).
-    cotees = set(db["ohlcv_daily"].distinct("date"))
-    calendrier = pd.DatetimeIndex(sorted({d["date"] for d in marche} & cotees))
+    calendrier = calendrier_marche(db, seance)
     qualite = db["data_quality"]
     non_confirmes = dividendes_non_confirmes(db, seance)
     ops, fragiles, devenus = [], [], []

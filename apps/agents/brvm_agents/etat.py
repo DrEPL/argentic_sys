@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from brvm_scraper.boc import INDICES
-from brvm_scraper.statuts import COTE
+from brvm_scraper.statuts import titres_cotes
 from pymongo import DESCENDING, MongoClient
 from pymongo.database import Database
 
@@ -71,19 +71,9 @@ def _au(db: Database, collection: str, champ: str = "date", **filtre: Any) -> da
     return doc[champ] if doc else None
 
 
-def _titres_cotes(db: Database, seance: datetime | None) -> set[str]:
-    """Titres ni suspendus ni radiés à la date ``seance``."""
-    cotes = set()
-    for fiche in db["instruments"].find():
-        statuts = [s for s in fiche.get("statuts", []) if seance and s["depuis"] <= seance]
-        if not statuts or statuts[-1]["statut"] == COTE:
-            cotes.add(fiche["ticker"])
-    return cotes
-
-
 def mesurer(db: Database, jour: datetime) -> dict[str, Mesure]:
     """Date et couverture de chaque jeu, au jour ``jour``."""
-    titres = _titres_cotes(db, _au(db, "market_data"))
+    titres = titres_cotes(db, _au(db, "market_data"))
     mesures = {}
     for nom, (collection, filtre) in PAR_SEANCE.items():
         date = _au(db, collection, **filtre)

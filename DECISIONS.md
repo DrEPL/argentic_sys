@@ -5,6 +5,57 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-30 : Safety Score v1, liquidité composite et poids recalculés
+
+**Décision** (F02-A3, CDC §2.2.3) : le Safety Score remplace ses approximations du 19/08/2026 par la
+méthode du CDC v1.2. Le sentiment (5 %) reste à l'écart tant qu'il n'a pas prouvé son utilité.
+
+**Demandé par le CDC** :
+- Liquidité composite, sur des échelles fixes : valeur moyenne échangée (50 %, échelle logarithmique
+  de 10 000 à 50 M FCFA), fréquence de cotation (30 %), écart entre le plus haut et le plus bas (20 %).
+- Bêta contre le BRVM-30 sur un an, et contre le Composite avant que le BRVM-30 ait assez d'historique.
+- Une métrique absente n'est plus notée 50 : les poids des autres sont recalculés et la fiabilité du
+  score baisse.
+- Un titre suspendu n'est pas noté.
+- Sous 45 de fiabilité, le score est marqué « lecture incomplète ». L'API donne la fiabilité et cette
+  mention, et classe ces titres après les autres.
+
+**Choix faits là où le CDC ne dit rien** :
+- **Fenêtre de la liquidité** : un an, comme les autres métriques. Testée sur 115 dates depuis 2016,
+  elle annonce la liquidité des trois mois suivants aussi bien qu'une fenêtre d'un mois, et la note
+  bouge huit fois moins.
+- **Écart haut-bas** : 0 point à 7,5 %, la limite de variation d'une séance à la BRVM. Seules comptent
+  les séances échangées dont le plus haut et le plus bas sont réels.
+- **Fiabilité du score** : fiabilité des données du titre, multipliée par la part des poids disponibles.
+- **Rotation du flottant** : calculée et rangée, mais sans poids. Le CDC la cite « en complément », et
+  trois flottants sont à prendre avec prudence (décision du 28/12/2026).
+- **Titre coté mais sans cours à la séance** : il reste noté, et son dernier cours ancien baisse sa
+  fiabilité. Cela remplace la règle du 25/12/2026, qui l'excluait.
+- **Titre introduit depuis peu** : sous 60 rendements, seule sa liquidité est connue, donc « lecture
+  incomplète ».
+
+**Recalcul** : `python -m brvm_agents.safety --tout` refait la fiabilité et le Safety Score de toutes les
+séances déjà notées. À lancer après une correction de l'historique ou un changement de méthode.
+
+**Effet** : essai sur une copie de la base, pour les dix séances du 11 au 28/12/2026.
+- Le classement change peu (corrélation des rangs entre 0,976 et 0,983) et les scores montent de 6 à 7
+  points en moyenne.
+- UNLC bouge le plus, de 7,7 à 29,3 le 28/12 : son bêta passe de 1,25 contre le Composite à 0,51
+  contre le BRVM-30, et sa liquidité de 2 à 72.
+- Cinq lignes s'ajoutent : UNLC, deux jours sans cours, et BBGC, trois jours en « lecture incomplète »
+  avant d'atteindre 60 rendements. Depuis le 16/12, tous les titres notés dépassent 83 de fiabilité.
+
+**Limites** :
+- La nouvelle liquidité sépare peu les titres (entre 72 et 97 le 28/12) : presque tous s'échangent à
+  chaque séance. Les moins échangés gagnent donc une dizaine de points sur le score. C'est l'effet des
+  échelles du CDC.
+- Une séance à un seul cours a un écart haut-bas nul, ce qui flatte un peu les titres peu échangés.
+- Les cinq autres sous-scores restent des rangs : le Safety Score compare les titres entre eux.
+
+**Décideurs** : Nick (30/12/2026) pour le périmètre, choix de méthode proposés à sa relecture.
+
+---
+
 ## 2026-12-30 : created_at et updated_at, là où une ligne peut changer
 
 **Décision** : huit collections portent maintenant `created_at` et `updated_at`, en UTC. Le critère est

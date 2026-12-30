@@ -184,6 +184,16 @@ def actualiser(db: Database, debut: datetime | None = None) -> list[Statut]:
     return changements
 
 
+def titres_cotes(db: Database, seance: datetime | None) -> set[str]:
+    """Titres ni suspendus ni radiés à la date ``seance``."""
+    cotes = set()
+    for fiche in db["instruments"].find():
+        statuts = [s for s in fiche.get("statuts", []) if seance and s["depuis"] <= seance]
+        if not statuts or statuts[-1]["statut"] == COTE:
+            cotes.add(fiche["ticker"])
+    return cotes
+
+
 def _deja_lu(db: Database, ticker: str, avant: datetime) -> bool:
     filtre = {"ticker": ticker, "journal": {"$exists": True}, "date": {"$lt": avant}}
     return db["data_quality"].find_one(filtre) is not None

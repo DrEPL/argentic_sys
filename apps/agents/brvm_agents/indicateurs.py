@@ -49,6 +49,14 @@ def _rsi(close: pd.Series) -> pd.Series:
     return (100 * hausse / total.where(total > 0)).mask(total == 0, 50.0)
 
 
+def haut_bas_fiable(df: pd.DataFrame) -> pd.Series:
+    """Séances dont le plus haut et le plus bas sont réels."""
+    fiable = pd.Series(df.index >= HAUT_BAS_DEPUIS, index=df.index)
+    if "haut_bas_fiable" in df:
+        fiable &= df["haut_bas_fiable"].ne(False)  # champ absent des anciennes barres : fiable
+    return fiable
+
+
 def _haut_bas(df: pd.DataFrame) -> pd.DataFrame:
     """ATR, ADX et stochastique, sur les seules séances à haut/bas fiable."""
     high, low, close = df["high"], df["low"], df["close"]
@@ -112,10 +120,7 @@ def calculer(df: pd.DataFrame) -> pd.DataFrame:
             "obv": (np.sign(close.diff()).fillna(0) * df["volume"]).cumsum(),
         }
     )
-    fiable = pd.Series(df.index >= HAUT_BAS_DEPUIS, index=df.index)
-    if "haut_bas_fiable" in df:
-        fiable &= df["haut_bas_fiable"].ne(False)  # champ absent des anciennes barres : fiable
-    return out.join(_haut_bas(df[fiable]))
+    return out.join(_haut_bas(df[haut_bas_fiable(df)]))
 
 
 def _barres(db: Database, ticker: str, seance: datetime | None) -> pd.DataFrame:

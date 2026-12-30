@@ -43,7 +43,20 @@ app = FastAPI(
     description="Données de marché BRVM, Safety Score, obligations et indices.",
 )
 
-_METRIC_KEYS = ("volatilite", "sharpe", "var95", "max_drawdown", "liquidite", "beta")
+_SCORE_KEYS = ("safety_score", "fiabilite", "lecture_incomplete")
+_METRIC_KEYS = (
+    "volatilite",
+    "sharpe",
+    "var95",
+    "max_drawdown",
+    "beta",
+    "indice_beta",
+    "liquidite",
+    "valeur_echangee",
+    "frequence_cotation",
+    "ecart_haut_bas",
+    "rotation_flottant",
+)
 
 
 def _as_of(db: Database, collection: str, requested: Date | None) -> Any | None:
@@ -61,6 +74,16 @@ def _scores_as_of(db: Database, requested: Date | None = None) -> dict[str, dict
     if day is None:
         return {}
     return {d["ticker"]: d for d in db["risk_scores"].find({"date": day}, {"_id": 0})}
+
+
+def _score(doc: dict) -> dict[str, Any]:
+    return {k: doc[k] for k in _SCORE_KEYS if k in doc}
+
+
+def _rang(titre: StockSummary) -> tuple[bool, bool, float]:
+    """Ordre du classement : scores complets, lectures incomplètes, puis titres sans score."""
+    note = titre.safety_score
+    return note is None, bool(titre.lecture_incomplete), -(note or 0.0)
 
 
 def _statuts(instrument: dict, requested: Date | None = None) -> list[StatutPeriode]:
@@ -171,7 +194,8 @@ def list_stocks(
 ) -> list[StockSummary]:
     """Les actions avec leur Safety Score, classées de la plus sûre à la plus risquée.
 
-    Un titre suspendu n'a pas de score et finit la liste ; un titre radié n'y est plus.
+    Les scores en « lecture incomplète » viennent après les autres. Un titre suspendu n'a pas de
+    score et finit la liste ; un titre radié n'y est plus.
     """
     scores = _scores_as_of(db, date)
     instruments = {d["ticker"]: d for d in db["instruments"].find({}, {"_id": 0})}
@@ -181,7 +205,7 @@ def list_stocks(
             nom=instruments.get(tk, {}).get("nom"),
             secteur=instruments.get(tk, {}).get("secteur"),
             flottant_pct=instruments.get(tk, {}).get("flottant_pct"),
-            safety_score=scores.get(tk, {}).get("safety_score"),
+            **_score(scores.get(tk, {})),
             **_statut_actuel(_statuts(instruments.get(tk, {}), date)),
         )
         for tk in set(scores) | set(instruments)
@@ -189,7 +213,7 @@ def list_stocks(
     summaries = [s for s in summaries if s.statut != "radie"]
     if secteur:
         summaries = [s for s in summaries if s.secteur and secteur.upper() in s.secteur.upper()]
-    summaries.sort(key=lambda s: (s.safety_score is not None, s.safety_score or 0.0), reverse=True)
+    summaries.sort(key=_rang)
     return summaries
 
 
@@ -215,7 +239,7 @@ def stock_detail(
         nom=inst.get("nom"),
         secteur=inst.get("secteur"),
         flottant_pct=inst.get("flottant_pct"),
-        safety_score=score.get("safety_score"),
+        **_score(score),
         metrics=metrics,
         statuts=statuts,
         operations=[
@@ -248,15 +272,11 @@ def stock_history(
 @app.get("/stocks/{ticker}/scores", response_model=list[ScorePoint])
 def stock_scores(ticker: str, db: Database = Depends(get_db)) -> list[ScorePoint]:
     """Courbe de sûreté : le Safety Score d'une action au fil des calculs."""
-    docs = (
-        db["risk_scores"]
-        .find({"ticker": ticker.upper()}, {"_id": 0, "date": 1, "safety_score": 1})
-        .sort("date", 1)
-    )
+    docs = db["risk_scores"].find({"ticker": ticker.upper()}, {"_id": 0}).sort("date", 1)
     points = [
         ScorePoint(
             date=d["date"].date() if hasattr(d["date"], "date") else d["date"],
-            safety_score=d["safety_score"],
+            **_score(d),
         )
         for d in docs
     ]

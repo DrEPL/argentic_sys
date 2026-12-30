@@ -82,29 +82,47 @@ Les limites de chaque jeu sont dans `JEUX`, en tête du module.
 
 ## Safety Score (CDC §2.2.3)
 
-Note sur 100 par titre (100 = plus sûr), depuis l'historique OHLCV (`ohlcv_daily`) et
-l'indice de marché (`indices_daily`). Six métriques transverses :
+Note sur 100 par titre coté (100 = plus sûr), sur un an de bourse (252 séances), depuis l'historique
+(`ohlcv_daily`) et les indices (`indices_daily`). Six métriques :
 
-| Métrique | Poids | Plus sûr = |
-|---|---|---|
-| Volatilité annualisée | 20 | plus basse |
-| Ratio de Sharpe | 20 | plus haut |
-| VaR 95 % historique | 15 | plus basse |
-| Max drawdown (252 j) | 15 | plus bas |
-| Liquidité (valeur échangée) | 15 | plus haute |
-| Beta (vs BRVM Composite) | 10 | plus bas |
+| Métrique | Poids | Plus sûr = | Sous-score sur 100 |
+|---|---|---|---|
+| Volatilité annualisée | 20 | plus basse | rang parmi les titres cotés |
+| Ratio de Sharpe | 20 | plus haut | rang |
+| VaR 95 % historique | 15 | plus basse | rang |
+| Max drawdown | 15 | plus bas | rang |
+| Liquidité | 15 | plus haute | échelle fixe, ci-dessous |
+| Bêta contre le BRVM-30 | 10 | plus bas | rang |
 
-Chaque métrique → sous-score 0-100 (rang transverse), pondéré → Safety Score. Stocké dans
-la collection `risk_scores`.
+**Liquidité** : trois mesures sur des échelles fixes.
 
-**Approximations v0** (voir DECISIONS.md) : liquidité en proxy (valeur échangée ; le
-flottant, désormais complet, n'est pas encore pris en compte), beta vs Composite, sentiment différé.
+| Mesure | Part | 0 point | Maximum |
+|---|---|---|---|
+| Valeur échangée par séance, en moyenne (échelle logarithmique) | 50 | 10 000 FCFA | 50 M FCFA |
+| Part des séances où le titre s'échange | 30 | aucune | toutes |
+| Écart moyen entre le plus haut et le plus bas, rapporté au cours | 20 | 7,5 % | 0 % |
+
+La rotation du flottant sur un an est rangée à côté (`rotation_flottant`), sans compter dans la note.
+
+**Règles** :
+- Une métrique absente n'est pas comptée : les poids des autres sont recalculés et la fiabilité du
+  score (`fiabilite`) baisse. Cette fiabilité est celle des données (`data_quality`), multipliée par la
+  part des poids disponibles.
+- Sous 45 de fiabilité, le score est marqué `lecture_incomplete` et passe après les autres.
+- Un titre suspendu n'est pas noté. Un titre coté qui ne s'est pas échangé à la séance l'est.
+- Il faut 60 rendements pour les mesures de risque. En dessous, seule la liquidité est connue.
+- Le bêta passe au BRVM Composite pour les séances où le BRVM-30, publié depuis 2023, couvre moins de
+  90 % de l'année. L'indice utilisé est dans `indice_beta`.
+
+Le sentiment (5 % au CDC) attend d'avoir prouvé son utilité (CDC §2.2.4). Les résultats sont dans la
+collection `risk_scores`.
 
 ## Installation & usage
 
 ```bash
 pip install -e "apps/scraper[dev]" -e "apps/agents[dev]"     # depuis la racine, dans le venv
-python -m brvm_agents.safety          # calcule, classe et stocke le Safety Score
+python -m brvm_agents.safety          # fiabilité et Safety Score de la dernière séance
+python -m brvm_agents.safety --tout   # toutes les séances déjà notées, après une correction de l'historique
 ```
 
 ## Tests
@@ -127,5 +145,5 @@ brvm_agents/
   fiabilite.py  score de fiabilité des données (F01-09)
   etat.py       date et couverture de chaque jeu de données (F01-12)
   safety.py     métriques de risque + Safety Score + stockage + CLI
-tests/          pytest (orientation du score sur données synthétiques)
+tests/          pytest (données synthétiques et base temporaire)
 ```

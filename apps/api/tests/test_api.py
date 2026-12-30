@@ -16,8 +16,13 @@ from brvm_api.db import get_db
 from brvm_api.main import app
 
 VEILLE, SEANCE = datetime(2026, 7, 15), datetime(2026, 7, 16)
-COURS = {"SNTS": (100.0, 105.0), "NTLC": (200.0, 190.0), "ETIT": (20.0, 20.0)}  # veille, séance
-SCORES = {"SNTS": 80.0, "NTLC": 55.0}  # ETIT n'est pas noté
+COURS = {  # veille, séance
+    "SNTS": (100.0, 105.0),
+    "NTLC": (200.0, 190.0),
+    "ETIT": (20.0, 20.0),
+    "LNBB": (50.0, 50.0),
+}
+SCORES = {"SNTS": (80.0, 95.0), "NTLC": (55.0, 90.0), "LNBB": (90.0, 40.0)}  # note, fiabilité
 
 client = TestClient(app)
 
@@ -63,7 +68,18 @@ def _remplir(db: Database) -> None:
         db["ohlcv_daily"].insert_many([_barre(t, jour, c[rang]) for t, c in COURS.items()])
         db["indices_daily"].insert_one(_barre("BRVMC", jour, 480.0 + rang))
         db["risk_scores"].insert_many(
-            [{"ticker": t, "date": jour, "safety_score": s} for t, s in SCORES.items()]
+            [
+                {
+                    "ticker": t,
+                    "date": jour,
+                    "safety_score": note,
+                    "fiabilite": fiabilite,
+                    "lecture_incomplete": fiabilite < 45,
+                    "beta": 0.9,
+                    "indice_beta": "BRVM30",
+                }
+                for t, (note, fiabilite) in SCORES.items()
+            ]
         )
     db["market_data"].insert_many(
         [
@@ -131,11 +147,13 @@ def test_health() -> None:
 def test_list_stocks_classes_par_score() -> None:
     resp = client.get("/stocks")
     assert resp.status_code == 200
-    # Du plus sûr au plus risqué, les titres sans score à la fin.
-    assert [(s["ticker"], s["safety_score"]) for s in resp.json()] == [
-        ("SNTS", 80.0),
-        ("NTLC", 55.0),
-        ("ETIT", None),
+    # Du plus sûr au plus risqué, puis les lectures incomplètes et les titres sans score.
+    champs = ("ticker", "safety_score", "fiabilite", "lecture_incomplete")
+    assert [tuple(s[c] for c in champs) for s in resp.json()] == [
+        ("SNTS", 80.0, 95.0, False),
+        ("NTLC", 55.0, 90.0, False),
+        ("LNBB", 90.0, 40.0, True),
+        ("ETIT", None, None, None),
     ]
 
 
@@ -159,6 +177,8 @@ def test_stock_detail() -> None:
     assert resp.status_code == 200
     detail = resp.json()
     assert detail["ticker"] == "SNTS"
+    assert (detail["safety_score"], detail["fiabilite"]) == (80.0, 95.0)
+    assert detail["metrics"] == {"beta": 0.9, "indice_beta": "BRVM30"}
     assert [b["close"] for b in detail["history"]] == [100.0, 105.0]
     # Aucun cours du dollar n'est connu avant la séance.
     assert [b["close_usd"] for b in detail["history"]] == [None, 0.175]
@@ -189,7 +209,10 @@ def test_indices() -> None:
 def test_stock_scores() -> None:
     resp = client.get("/stocks/SNTS/scores")
     assert resp.status_code == 200
-    assert [p["date"] for p in resp.json()] == ["2026-07-15", "2026-07-16"]
+    assert [(p["date"], p["fiabilite"]) for p in resp.json()] == [
+        ("2026-07-15", 95.0),
+        ("2026-07-16", 95.0),
+    ]
 
 
 def test_bond_detail() -> None:
