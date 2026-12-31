@@ -35,6 +35,7 @@ from .config import (
 from .models import StockQuote
 
 _TICKER_RE = re.compile(r"^[A-Z]{2,6}$")
+_CID_RE = re.compile(r"\(cid:(\d+)\)")
 MOIS = (
     "janvier",
     "février",
@@ -131,6 +132,15 @@ def _to_float(raw: str) -> float | None:
         return float(cleaned)
     except ValueError:
         return None
+
+
+def rendre_lisible(texte: str) -> str:
+    """Traduit les caractères d'un BOC que pdfplumber rend sous la forme « (cid:11) ».
+
+    Certaines polices n'ont pas de table de caractères : seul reste le rang du glyphe, 29 de moins
+    que le code ASCII, et 0 pour une espace.
+    """
+    return _CID_RE.sub(lambda m: chr(max(int(m[1]) + 29, 32)), texte)
 
 
 def telecharger_pdf(session: requests.Session, url: str) -> bytes | None:
@@ -380,7 +390,7 @@ def parse_entete(pdf_bytes: bytes) -> tuple[Date | None, dict[str, float]]:
         Date de la séance (None si illisible) et valeurs par code d'indice.
     """
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-        texte = pdf.pages[0].extract_text() or ""
+        texte = rendre_lisible(pdf.pages[0].extract_text() or "")
     jour = None
     if trouve := _DATE_BULLETIN_RE.search(texte):
         mois = MOIS.index(trouve.group(2).lower()) + 1

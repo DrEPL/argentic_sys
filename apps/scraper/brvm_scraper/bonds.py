@@ -19,7 +19,7 @@ import pdfplumber
 from pdfplumber.page import Page
 from pymongo import MongoClient
 
-from .boc import MENTIONS, MOIS, BOCUnavailableError, SiteBRVMError, fetch_boc
+from .boc import MENTIONS, MOIS, BOCUnavailableError, SiteBRVMError, fetch_boc, rendre_lisible
 from .config import MONGO_DB, MONGO_URI
 from .models import Bond
 from .rendement import MOIS_PAR_PERIODE, completer
@@ -31,7 +31,6 @@ _TAUX = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 _ANNEES = re.compile(r"(20\d\d)\s*[-–]\s*(20\d\d)\b")
 _DATE = re.compile(r"^(\d{1,2})-([a-zéû]+)\.?-(\d{2})$")
 _REPERE = re.compile(r"\s*\(\W+\)")  # « (*) » : ex-coupon couru
-_CID = re.compile(r"\(cid:(\d+)\)")
 # Filets verticaux du tableau, entre le code, le titre, le nominal, les cours précédent, du jour et
 # de référence, le volume, la valeur, le coupon couru, la période, le coupon net, son échéance et
 # l'amortissement.
@@ -100,10 +99,7 @@ def _lignes(page: Page) -> Iterator[list[str]]:
         lues = [""] * (len(_FILETS) + 1)
         for mot in sorted(mots, key=lambda m: m["x0"]):
             colonne = sum((mot["x0"] + mot["x1"]) / 2 > filet for filet in _FILETS)
-            # Certains bulletins n'ont pas de table de caractères : seul reste le rang du glyphe,
-            # 29 de moins que le code ASCII, et 0 pour une espace.
-            texte = _CID.sub(lambda m: chr(max(int(m[1]) + 29, 32)), mot["text"])
-            lues[colonne] = f"{lues[colonne]} {texte}".strip()
+            lues[colonne] = f"{lues[colonne]} {rendre_lisible(mot['text'])}".strip()
         suite = haut - bas < _INTERLIGNE_MAX and not lues[0]
         if suite and cellules and _BOND_CODE.match(cellules[0]):
             cellules = [f"{a} {b}".strip() for a, b in zip(cellules, lues, strict=True)]

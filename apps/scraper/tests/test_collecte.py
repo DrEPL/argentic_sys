@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import nullcontext
 from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pymongo.database import Database
@@ -91,6 +93,22 @@ def test_entete_du_bulletin() -> None:
         "BRVM-EN": 162.73,
         "BRVM-SP": 216.0,
     }
+
+
+def test_renvoi_sans_table_de_caracteres(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Bulletin du 30/12/2026 : le renvoi « (**) » de deux indices n'est pas traduit.
+    texte = (
+        "mercredi 30 décembre 2026\n"
+        "BRVM-PRESTIGE 12 187,34 1,31 % 29,87 %\n"
+        "BRVM-PRINCIPAL (cid:11)(cid:13)(cid:13)(cid:12) 36 327,78 0,64 % 50,60 %\n"
+        "BRVM - CONSOMMATION DE BASE (cid:11)(cid:13)(cid:13)(cid:12) 9 242,78 -0,80 % 12,36 %\n"
+    )
+    pdf = SimpleNamespace(pages=[SimpleNamespace(extract_text=lambda: texte)])
+    monkeypatch.setattr("brvm_scraper.boc.pdfplumber.open", lambda _: nullcontext(pdf))
+    assert parse_entete(b"") == (
+        date(2026, 12, 30),
+        {"BRVMPR": 187.34, "BRVMPA": 327.78, "BRVM-CB": 242.78},
+    )
 
 
 def test_jours_recents_hors_week_end() -> None:

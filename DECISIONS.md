@@ -395,6 +395,11 @@ les 7 secteurs de la nomenclature 2025. Seuls les deux premiers étaient gardés
 dépôt public, pour prolonger les séries existantes. Les indices « Total Return » ne sont pas gardés,
 le CDC ne les demande pas.
 
+Le nom du Principal et celui de la Consommation de base sont suivis d'un renvoi, « (**) ». Dans le
+bulletin du 30/12/2026, il est imprimé avec une police sans table de caractères, et ces deux indices
+n'étaient pas lus. Il est maintenant traduit, comme dans le tableau des obligations (corrigé le
+31/12/2026).
+
 **Cours du dollar** : le CDC cite le taux de change de la BCEAO. Sa page ne montre qu'un jour à la fois
 et n'offre pas de fichier. `taux_change.py` refait donc son calcul : la parité fixe de l'euro (655,957
 FCFA) divisée par le cours euro-dollar de la Banque centrale européenne, arrondie au centime. Le
