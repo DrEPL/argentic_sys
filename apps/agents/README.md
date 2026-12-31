@@ -1,9 +1,9 @@
 # apps/agents — Agents d'analyse et batch du soir
 
 Le **batch du soir** (taskiq, sans LLM) enchaîne la collecte du BOC, les indicateurs techniques, le
-score de fiabilité des données, la **prévision de volatilité** et ses **fourchettes de prix**, le
-**Safety Score** et la **note des comptes**. (À venir, CDC v1.2 §4.3 : Sentiment dans le batch, puis
-le Conseiller sous LangGraph.)
+score de fiabilité des données, la **prévision de volatilité** et ses **fourchettes de prix**, la
+**note de risque des obligations**, le **Safety Score** et la **note des comptes**. (À venir, CDC v1.2
+§4.3 : Sentiment dans le batch, puis le Conseiller sous LangGraph.)
 
 ## Batch du soir (CDC §4.3.1)
 
@@ -13,6 +13,7 @@ le Conseiller sous LangGraph.)
 | Indicateurs | `indicateurs.py` | `indicators` |
 | Fiabilité | `fiabilite.py` | `data_quality` |
 | Prévision de volatilité et fourchettes de prix | `volatilite.py`, `fourchettes.py` | `predictions`, `calibrations` |
+| Note de risque des obligations | `obligations.py` | `bond_scores` |
 | Safety Score et note des comptes | `safety.py`, `comptes.py` | `risk_scores` |
 | Avis et dividendes | `brvm_scraper.avis` | `corporate_events`, `dividends` |
 | Notations | `brvm_scraper.notations` | `notations` |
@@ -72,7 +73,7 @@ docker compose --profile batch exec batch-worker python -m brvm_agents.alertes  
 
 ## État des données (CDC F01-12)
 
-À la fin de chaque passage, le batch relève pour 13 jeux de données la date la plus récente, la
+À la fin de chaque passage, le batch relève pour 14 jeux de données la date la plus récente, la
 dernière mise à jour et la couverture, avec la liste de ce qui manque. L'équipe reçoit une alerte
 quand un jeu prend du retard ou devient incomplet. L'API les donne sur `/data-status`. Pour les
 contrôler et les afficher tout de suite :
@@ -191,6 +192,35 @@ les bornes réglées à la dernière séance de la semaine d'avant.
 sur la dernière année (`previsions`, `dedans`, `sous`, `sur`). Une fourchette juste contient le cours
 dans 90 % des cas (`dedans`).
 
+## Note de risque des obligations (CDC §4.3.2)
+
+Note sur 100 (100 = plus sûr) qui répond à une seule question : quel est le risque que l'émetteur ne
+rembourse pas ? Elle ne se compare pas au Safety Score des actions.
+
+1. **Niveau** : la note des agences, sur l'échelle de S&P. La note de l'obligation passe avant celle de
+   son garant, puis celle de son émetteur.
+2. **Vie moyenne** : temps moyen avant que le capital soit rendu, d'après l'échéancier.
+3. **Risque de défaut** : part des États en défaut, pour ce niveau et cette durée, dans l'étude de S&P
+   (dette en monnaie locale, 1993 à 2024). 0,1 % ou moins donne 100 points, 1 % 62, 2 % 50, 5 % 35,
+   10 % 23, et 40 % ou plus 0.
+
+**Choix du niveau** :
+- S&P, Moody's et Fitch passent avant Bloomfield et GCR, et la note en monnaie locale avant celle en
+  devises. Avec plusieurs agences, c'est la note du milieu ; avec deux, la moins bonne.
+- Une note régionale est ramenée à l'échelle internationale (`REGIONALES`) : AAA vaut BB, AA vaut BB-,
+  A vaut B+, BBB vaut B, BB vaut B-. Elle ne dépasse pas de plus de deux crans celle de l'État.
+- Une note de plus de deux ans ne sert que s'il n'y en a pas d'autre (`note_ancienne`). L'obligation
+  est alors classée après les autres. Une fiche dont la validité est finie sert encore, et `etat` la
+  signale.
+
+**Pas de note** : `motif` vaut `sans_note_agence`, `etat_inconnu` (l'émetteur est à ajouter à `ETATS`),
+`echeance_inconnue` ou `proche_echeance` (moins de 30 jours).
+
+`bond_scores` garde une ligne par obligation et par séance : `note`, `risque_defaut_pct`, `vie_moyenne`,
+`niveau`, `origine` et les `agences` retenues. Deux informations sont rangées à côté, sans compter dans
+la note : les échanges sur un an (`seances_echangees` sur `seances_suivies`) et `sensibilite_taux`, la
+baisse du prix en % si les taux montent d'un point.
+
 ## Installation & usage
 
 ```bash
@@ -200,6 +230,8 @@ python -m brvm_agents.safety --tout   # toutes les séances déjà notées, apr�
 python -m brvm_agents.volatilite            # volatilité et fourchettes de la dernière séance
 python -m brvm_agents.volatilite --tout     # toutes les séances déjà notées, bornes comprises
 python -m brvm_agents.volatilite --evaluer  # justesse sur le passé, sans rien ranger (deux minutes)
+python -m brvm_agents.obligations           # note de risque des obligations, dernière séance
+python -m brvm_agents.obligations --tout    # toutes les séances, après une nouvelle note d'agence
 ```
 
 ## Tests
@@ -225,5 +257,6 @@ brvm_agents/
   comptes.py    note des comptes, comparée au secteur
   volatilite.py  prévision de volatilité à 5, 20 et 60 séances (GARCH et historique)
   fourchettes.py  scénarios de prix bas, médian et haut, bornes et justesse
+  obligations.py  note de risque des obligations
 tests/          pytest (données synthétiques et base temporaire)
 ```

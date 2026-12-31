@@ -50,6 +50,7 @@ JEUX = {
     "fiabilite": Jeu("scores de fiabilité"),
     "volatilite": Jeu("prévisions de volatilité"),
     "safety_score": Jeu("Safety Score"),
+    "risque_obligations": Jeu("notes de risque des obligations"),
     "avis": Jeu("avis officiels", "avis et dividendes", age_max=21),
     "dividendes": Jeu("dividendes", "avis et dividendes"),
     "notations": Jeu("notations", "notations", couverture_min=0),  # révisées avec retard
@@ -100,11 +101,19 @@ def mesurer(db: Database, jour: datetime) -> dict[str, Mesure]:
     date = _au(db, "dividends", "date_paiement", date_paiement={"$lte": jour})
     mesures["dividendes"] = Mesure(date, payeurs, payeurs - dividendes_non_confirmes(db, jour))
 
-    # Un émetteur est couvert si l'une de ses notes est encore valable. Un FCTC n'est pas noté.
-    emetteurs = {b["emetteur"] for b in bonds if b["type"] != "fctc" and b.get("emetteur")}
+    # Près de son échéance, une obligation n'a plus à être notée.
+    date = _au(db, "bond_scores")
+    scores = list(db["bond_scores"].find({"date": date, "motif": {"$ne": "proche_echeance"}}))
+    notees = {s["code"] for s in scores if s["note"] is not None}
+    mesures["risque_obligations"] = Mesure(date, {s["code"] for s in scores}, notees)
+
+    # Un émetteur est couvert si l'une de ses notes, ou celle de son obligation, est encore valable.
+    # Les fonds (FCTC) sont suivis avec les notes de risque.
+    emprunts = [b for b in bonds if b["type"] != "fctc" and b.get("emetteur")]
     valables = {"$or": [{"fin_validite": None}, {"fin_validite": {"$gte": jour}}]}
     notes = set(db["notations"].distinct("emetteur", valables))
-    mesures["notations"] = Mesure(_au(db, "notations"), emetteurs, notes)
+    couverts = {b["emetteur"] for b in emprunts if notes & {b["emetteur"], b["code"]}}
+    mesures["notations"] = Mesure(_au(db, "notations"), {b["emetteur"] for b in emprunts}, couverts)
 
     # Les comptes d'un exercice sont attendus à partir du mois de juillet suivant.
     exercice = jour.year - (1 if jour.month >= 7 else 2)

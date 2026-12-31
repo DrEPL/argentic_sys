@@ -101,7 +101,10 @@ def _statut_actuel(statuts: list[StatutPeriode]) -> dict[str, Any]:
 
 
 def _notations(db: Database, emetteur: str | None) -> list[Notation]:
-    """Dernière note de chaque agence, par échelle, de la plus récente à la plus ancienne."""
+    """Dernière note de chaque agence, par échelle, de la plus récente à la plus ancienne.
+
+    ``emetteur`` peut être le code d'une obligation qui a sa propre note.
+    """
     docs = db["notations"].find({"emetteur": emetteur}, {"_id": 0}).sort("date", DESCENDING)
     dernieres: dict[tuple[str, str | None], Notation] = {}
     for d in docs:
@@ -306,11 +309,12 @@ def list_bonds(
 
 @app.get("/bonds/{code}", response_model=BondDetail)
 def bond_detail(code: str, db: Database = Depends(get_db)) -> BondDetail:
-    """Détail d'une obligation (dernière séance disponible) et notes de son émetteur."""
+    """Détail d'une obligation (dernière séance connue), et ses notes ou celles de l'émetteur."""
     doc = db["bonds"].find_one({"code": code.upper()}, {"_id": 0}, sort=[("date", DESCENDING)])
     if not doc:
         raise HTTPException(status_code=404, detail=f"Obligation inconnue : {code.upper()}")
-    return BondDetail(**doc, notations=_notations(db, doc.get("emetteur")))
+    notations = _notations(db, doc["code"]) or _notations(db, doc.get("emetteur"))
+    return BondDetail(**doc, notations=notations)
 
 
 @app.get("/indices", response_model=list[IndexItem])

@@ -1,6 +1,7 @@
 """Notations des émetteurs (F01-05) : États, institutions et sociétés, collection ``notations``.
 
-``notations.csv`` est tenu à la main : une ligne par note, avec sa date et sa source. Les agences
+``notations.csv`` est tenu à la main : une ligne par note, avec sa date et sa source. ``emetteur``
+est le code de l'obligation quand la note est la sienne, comme pour les fonds (FCTC). Les agences
 ne publient pas de flux libre et les notes des États ne passent pas par la BRVM. Les fiches
 Bloomfield que la BRVM publie ensuite pour les sociétés cotées sont lues automatiquement ; les
 autres avis (GCR, WARA), sans tableau fixe, sont signalés pour être ajoutés au fichier.

@@ -12,7 +12,13 @@ from taskiq.schedule_sources import LabelScheduleSource
 
 from brvm_agents import batch
 
-CALCULS = ["batch.indicateurs", "batch.fiabilite", "batch.volatilite", "batch.safety_score"]
+CALCULS = [
+    "batch.indicateurs",
+    "batch.fiabilite",
+    "batch.volatilite",
+    "batch.obligations",
+    "batch.safety_score",
+]
 
 
 class FauxRuns:

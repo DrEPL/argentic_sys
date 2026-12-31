@@ -108,6 +108,13 @@ def _remplir(db: Database) -> None:
                 "rendement_pct": 6.1,
             },
             {"code": "SNTS.O1", "titre": "Sonatel", "type": "entreprise", "date": SEANCE},
+            {
+                "code": "FSNTS.O1",
+                "titre": "Fonds",
+                "type": "fctc",
+                "emetteur": "FSNTS",
+                "date": SEANCE,
+            },
         ]
     )
     notes = [
@@ -115,6 +122,7 @@ def _remplir(db: Database) -> None:
         ("Côte d'Ivoire", "Fitch", "BB", SEANCE),
         ("Côte d'Ivoire", "Moody's", "Ba2", VEILLE),
         ("SNTS", "GCR", "AAA", SEANCE),
+        ("FSNTS.O1", "GCR", "AA", SEANCE),
     ]
     db["notations"].insert_many(
         [
@@ -204,7 +212,7 @@ def test_stock_inconnu_404() -> None:
 def test_bonds() -> None:
     resp = client.get("/bonds")
     assert resp.status_code == 200
-    assert {b["code"] for b in resp.json()} == {"TPCI.O1", "SNTS.O1"}
+    assert {b["code"] for b in resp.json()} == {"TPCI.O1", "SNTS.O1", "FSNTS.O1"}
 
 
 def test_indices() -> None:
@@ -236,6 +244,9 @@ def test_bond_detail() -> None:
         ("Fitch", "BB"),
         ("Moody's", "Ba2"),
     ]
+    # Un fonds a sa propre note, rangée sous le code de l'obligation.
+    fonds = client.get("/bonds/fsnts.o1").json()
+    assert [n["long_terme"] for n in fonds["notations"]] == ["AA"]
 
 
 def test_bonds_filtre_type() -> None:

@@ -5,6 +5,65 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-31 : Note de risque des obligations, tirée des notes d'agences
+
+**Décision** (CDC §4.3.2) : `obligations.py` note chaque obligation de 0 à 100 à chaque séance. La note
+mesure une seule chose, le risque que l'émetteur ne rembourse pas. Elle est rangée dans une nouvelle
+collection, `bond_scores` (code, séance), avec son détail.
+
+**Demandé par le CDC** : le Conseiller doit pouvoir citer les obligations les plus sûres. Le CDC ne
+donne aucun barème : toute la méthode est un choix, validé par Nick avant le code.
+
+**Méthode** : la note des agences donne un niveau, l'échéancier donne la vie moyenne, et l'étude de S&P
+sur les États (dette en monnaie locale, 1993 à 2024) donne la part de défauts pour ce niveau et cette
+durée. Ce risque est converti en note sur une échelle logarithmique, de 0,1 % (100 points) à 40 % (0).
+
+**Choix faits** :
+- **Agences internationales d'abord**. Pour les États, S&P, Moody's et Fitch comptent seules, avec leur
+  note en monnaie locale quand elle existe. Avec plusieurs notes, celle du milieu, et la moins bonne
+  des deux du milieu si leur nombre est pair : c'est la règle du règlement européen 2017/653.
+- **Sénégal** : ses emprunts sont en bas du classement, car Moody's (Caa2) et S&P (CCC) jugent aussi sa
+  dette en FCFA très risquée. Bloomfield lui donne BBB+, l'État a annoncé que cette dette est exclue de
+  la restructuration, et aucun impayé en FCFA n'a été trouvé.
+- **Notes régionales** : aucune table officielle ne les relie aux notes internationales. AAA vaut BB, AA
+  vaut BB-, A vaut B+, BBB vaut B, BB vaut B-. La CRRH-UEMOA (AAA et Ba2) et le Bénin (AA- et BB-) sont
+  notés sur les deux échelles et donnent le repère. La Côte d'Ivoire et le Sénégal n'y collent pas.
+- **Plafond** : une société ou un fonds noté dans la région ne dépasse pas son État de plus de deux
+  crans. Moody's applique cette règle aux sociétés.
+- **Garantie** : une garantie totale donne la note du garant. Un cas connu, SWAS.O1 (FAGACE).
+- **Liquidité et taux d'intérêt restent hors de la note**. La base ne suit les obligations que depuis 13
+  séances, et 132 sur 217 n'y ont jamais été échangées. Donner 20 % de la note à la sensibilité aux taux
+  ne changeait presque pas le classement (corrélation des rangs de 0,99).
+- **FCTC** : 11 des 24 obligations de fonds ont leur propre note chez GCR. Elles sont ajoutées à
+  `notations.csv`, avec Baobab, Nourmony Holding, le FAGACE et la nouvelle fiche de la CRRH-UEMOA.
+- **Ordre du batch** : la note est calculée avant le Safety Score. Une note d'agence rangée en fin de
+  passage compte donc à partir de la séance suivante.
+
+**Vérifications** : cinq autres barèmes donnent presque le même classement (corrélations de 0,97 à
+0,99). Il va dans le même sens que les taux des 154 obligations au pair, sans plus (0,56).
+
+**Effet au 29/12/2026** (essai sur une copie de la base) : 202 obligations notées sur 217. Les autres
+sont 13 obligations de fonds sans note d'agence et 2 qui arrivent à échéance. En haut, les emprunts de la
+Côte d'Ivoire remboursés en 2027 (TPCI.O41 : 100, TPCI.O44 : 95,3). Notes médianes : Côte d'Ivoire 63,3,
+Bénin 40,4, Burkina Faso 28,4, Togo 22,8, Sénégal 8,6, Mali 8,1, Niger 1,6.
+
+**Limites** :
+- Les défauts observés sont ceux d'États du monde entier. Le pourcentage est un ordre de grandeur ;
+  c'est le classement qui compte.
+- Le marché demande plus aux sociétés et aux fonds qu'au Sénégal, à l'inverse de la note.
+- Les notes d'agences sont tenues à la main, et le bulletin n'indique pas les garanties. Une note ou une
+  garantie oubliée fausse le classement.
+- Les notes de FNSBC.O3 et du FCTC Sonatel et la garantie de SWAS.O1 viennent de la presse.
+- La fin de validité d'une fiche Bloomfield n'écarte pas la note, seul l'âge de deux ans compte. ORGT.O2
+  et PTRC.O1 sont notées avec des fiches finies le 31/07/2026 ; `etat` signale ces deux émetteurs.
+- Un recalcul de séances anciennes utilise les notes publiées à leur date, mais les garanties connues
+  aujourd'hui. Le fichier ne garde pas toutes les notes passées : au 16/07/2026, 122 obligations sur 207
+  sont notées, et cette séance ne se compare pas à celles de décembre.
+
+**Décideurs** : Nick (31/12/2026) pour la méthode, détails proposés à sa relecture.
+
+---
+
 ## 2026-12-31 : Fourchettes de prix, bornes réglées chaque semaine sur cinq ans
 
 **Décision** (F02-A2, CDC §2.2.2) : chaque prévision de volatilité donne trois scénarios de prix à 5, 20
@@ -431,7 +490,8 @@ agences, à ajouter au fichier.
   doivent être mises à jour à la main.
 - Bloomfield ne note pas tous les États. Une note en devises ne mesure pas le risque d'un emprunt en
   FCFA : la colonne `echelle` fait la différence quand la source la donne.
-- Les FCTC n'ont pas de note : celle de la société qui a cédé ses créances ne s'applique pas au fonds.
+- La note de la société qui a cédé ses créances ne s'applique pas à son FCTC. Certains FCTC ont leur
+  propre note, contrairement à ce qui était écrit ici (corrigé le 31/12/2026).
 
 **Décideurs** : Nick (29/12/2026) pour le périmètre, règle de remboursement proposée à sa relecture.
 

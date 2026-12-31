@@ -1,10 +1,10 @@
 """Batch du soir, sans LLM, orchestré par taskiq (CDC §4.3.1 et §5.7).
 
 Une tâche parente appelle les étapes dans l'ordre : collecte, puis, pour chaque séance à publier,
-indicateurs, fiabilité, prévision de volatilité avec ses fourchettes de prix, Safety Score et note
-des comptes. Le Sentiment s'ajoutera à ``ETAPES``. Les avis officiels, les dividendes, les
-notations, les fondamentaux et le cours du dollar sont mis à jour en dernier, une fois les scores
-publiés. Le passage se termine par le contrôle de l'état des données.
+indicateurs, fiabilité, prévision de volatilité avec ses fourchettes de prix, note de risque des
+obligations, Safety Score et note des comptes. Le Sentiment s'ajoutera à ``ETAPES``. Les avis
+officiels, les dividendes, les notations, les fondamentaux et le cours du dollar sont mis à jour en
+dernier, une fois les scores publiés. Le passage se termine par le contrôle de l'état des données.
 Une séance complète est marquée « publie » dans ``batch_runs`` et annoncée sur Redis. Au premier
 échec, la chaîne s'arrête, la séance n'est pas publiée et l'équipe est alertée par email.
 
@@ -41,7 +41,7 @@ from taskiq import AsyncTaskiqDecoratedTask, TaskiqScheduler
 from taskiq.schedule_sources import LabelScheduleSource
 from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
 
-from . import alertes, etat, fiabilite, indicateurs, safety, volatilite
+from . import alertes, etat, fiabilite, indicateurs, obligations, safety, volatilite
 from .config import MONGO_DB, MONGO_URI, REDIS_URL
 
 logger = logging.getLogger(__name__)
@@ -113,6 +113,13 @@ def etape_volatilite(seance: str) -> int:
         return len(volatilite.prevoir_et_stocker(db, datetime.fromisoformat(seance)))
 
 
+@broker.task(task_name="batch.obligations")
+def etape_obligations(seance: str) -> int:
+    """Note de risque des obligations dans ``bond_scores``."""
+    with _base() as db:
+        return len(obligations.noter_et_stocker(db, datetime.fromisoformat(seance)))
+
+
 @broker.task(task_name="batch.safety_score")
 def etape_safety_score(seance: str) -> int:
     """Safety Score et note des comptes dans ``risk_scores``. Dernière étape : l'API les lit."""
@@ -160,6 +167,7 @@ ETAPES: list[tuple[str, Etape]] = [
     ("indicateurs", etape_indicateurs),
     ("fiabilite", etape_fiabilite),
     ("volatilite", etape_volatilite),
+    ("obligations", etape_obligations),
     ("safety_score", etape_safety_score),
 ]
 # Données de référence, mises à jour après les scores : leur échec ne bloque rien.

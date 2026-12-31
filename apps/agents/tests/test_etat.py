@@ -63,6 +63,7 @@ def _remplir(db: Database) -> None:
             "emetteur": "Côte d'Ivoire",
         }
     )
+    db["bond_scores"].insert_one({"code": "TPCI.O1", "date": SEANCE, "note": 70.0, "motif": None})
     db["notations"].insert_one({"emetteur": "Côte d'Ivoire", "date": SEANCE, "fin_validite": None})
     db["corporate_events"].insert_one({"published_at": SEANCE})
     db["dividends"].insert_one(
@@ -136,6 +137,35 @@ def test_note_expiree_sans_alerte(db: Database) -> None:
     db["notations"].update_one({}, {"$set": {"fin_validite": datetime(2026, 10, 31)}})
     assert etat.controler(db, JOUR, REFERENCES) == []
     assert _etat(db, "notations")["manquants"] == ["Côte d'Ivoire"]
+
+
+def test_obligations_sans_note(db: Database) -> None:
+    db["bond_scores"].insert_many(
+        [
+            {"code": "TPCI.O2", "date": SEANCE, "note": None, "motif": "proche_echeance"},
+            {"code": "FCAGS.O1", "date": SEANCE, "note": None, "motif": "sans_note_agence"},
+        ]
+    )
+    assert etat.controler(db, JOUR, REFERENCES) == [
+        "notes de risque des obligations : 1 sur 2, manquent FCAGS.O1"
+    ]
+
+
+def test_note_propre_a_une_obligation(db: Database) -> None:
+    db["bonds"].insert_one(
+        {
+            "code": "NRMC.O1",
+            "date": SEANCE,
+            "echeance": datetime(2029, 1, 1),
+            "type": "entreprise",
+            "emetteur": "Nourmony Holding",
+        }
+    )
+    etat.controler(db, JOUR, REFERENCES)
+    assert _etat(db, "notations")["manquants"] == ["Nourmony Holding"]
+    db["notations"].insert_one({"emetteur": "NRMC.O1", "date": SEANCE, "fin_validite": None})
+    etat.controler(db, JOUR, REFERENCES)
+    assert _etat(db, "notations")["manquants"] == []
 
 
 def test_base_vide(db: Database) -> None:

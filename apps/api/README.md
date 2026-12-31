@@ -19,7 +19,7 @@ rate limiting, plans SaaS.
 | GET | `/stocks/{ticker}/history?days=N` | Historique OHLCV, avec la clôture en dollars (`close_usd`) |
 | GET | `/stocks/{ticker}/scores` | Courbe de sûreté (score et fiabilité, séance par séance) |
 | GET | `/bonds?date=&type=` | Obligations d'une séance : échéance, cours, rendement, duration ; filtres date et type (souveraine, institution, entreprise, fctc, sukuk, convertible) |
-| GET | `/bonds/{code}` | Détail d'une obligation et notes de son émetteur |
+| GET | `/bonds/{code}` | Détail d'une obligation, avec ses notes d'agence ou celles de son émetteur |
 | GET | `/indices` | Indices BRVM + dernier niveau |
 | GET | `/indices/{code}/history?days=N` | Historique d'un indice |
 | GET | `/market` | Résumé marché : indices de la séance, cours du dollar, plus fortes hausses/baisses |

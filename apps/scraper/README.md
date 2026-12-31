@@ -23,7 +23,7 @@ dans MongoDB (cotations) et MinIO (PDF bruts).
 - ✅ **Statut de cotation** dans `instruments` : suspensions, reprises, radiations et admissions, lues chaque soir dans le BOC (mention « SP ») et complétées par les avis officiels (F01-11).
 - ✅ **Avis officiels** dans `corporate_events` : environ 7 500 avis depuis 1998, classés en neuf familles, avec le lien vers chaque PDF (F01-03). L'archivage des PDF attend le serveur.
 - ✅ **Dividendes** dans `dividends` : brut, net, détachement et paiement par titre et par exercice, comparés au BOC (F01-03).
-- ✅ **Notations** des États et des sociétés dans `notations`, chacune avec sa date et sa source (F01-05).
+- ✅ **Notations** des États, des sociétés et des fonds de titrisation dans `notations`, chacune avec sa date et sa source (F01-05).
 - ✅ **Cours du dollar** en FCFA dans `exchange_rates`, chaque jour depuis 1999, même calcul que la BCEAO (CDC §2.2.1).
 
 ## Installation
@@ -85,7 +85,8 @@ python -m brvm_scraper.taux_change
 
 Deux fichiers de `brvm_scraper/` se complètent à la main :
 - `notations.csv` : ajouter une ligne à chaque nouvelle note, surtout celles des États. Le batch la range
-  au passage suivant, une fois les conteneurs reconstruits.
+  au passage suivant, une fois les conteneurs reconstruits. `emetteur` est le nom de l'émetteur, ou le
+  code de l'obligation quand la note est la sienne (`FSNLC.O1`).
 - `echeances.csv` : dates d'échéance et remboursements que le bulletin ne permet pas de fixer. Pour un
   nouvel emprunt, lire sa [fiche technique au DC/BR](https://dcbruemoa.org/fiche-technique). `tranches`
   est le nombre de remboursements égaux (`8`), ou les parts de capital successives (`5+5+30+30`). Vide,
@@ -157,10 +158,11 @@ par exercice), `lignes_ecartees` (barres retirées des séries, avec leur motif)
 fiche par obligation et par séance), `notations` (une fiche par note),
 `exchange_rates` (un cours du dollar par jour).
 
-Huit collections, dont les lignes peuvent être corrigées ou recalculées après coup, portent
+Onze collections, dont les lignes peuvent être corrigées ou recalculées après coup, portent
 `created_at` et `updated_at` (en UTC) : `ohlcv_daily`, `indices_daily`, `bonds`, `instruments`,
-`dividends`, `fundamentals`, `data_quality` et `risk_scores`. `updated_at` ne bouge que si une valeur
-change. Sur une base plus ancienne, lancer une fois :
+`dividends`, `fundamentals`, `data_quality`, `risk_scores`, `predictions`, `calibrations` et
+`bond_scores`. `updated_at` ne bouge que si une valeur change. Sur une base plus ancienne, lancer une
+fois :
 
 ```bash
 python -m brvm_scraper.horodatage
