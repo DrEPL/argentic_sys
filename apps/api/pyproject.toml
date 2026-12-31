@@ -11,7 +11,10 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
     "pymongo>=4.6",
-    "pydantic>=2.6",
+    "pydantic[email]>=2.6",
+    "pyjwt>=2.15",
+    "bcrypt>=5.0",
+    "python-multipart>=0.0.20",
 ]
 
 [project.optional-dependencies]
@@ -30,7 +33,7 @@ select = ["E", "F", "I", "W", "UP", "B", "ANN0", "ANN2"]
 
 [tool.ruff.lint.flake8-bugbear]
 # Motif standard FastAPI : Depends()/Query() en valeur par défaut d'argument.
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+extend-immutable-calls = ["fastapi.Cookie", "fastapi.Depends", "fastapi.Query"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

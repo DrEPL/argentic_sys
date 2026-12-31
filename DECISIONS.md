@@ -5,6 +5,55 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-31 : Comptes et connexion par email et mot de passe
+
+**Décision** (ligne 4.2, CDC §6.1.1) : l'API gère des comptes (`auth.py`). Les routes `/auth/...`
+servent à s'inscrire, se connecter, prolonger sa session et se déconnecter. La connexion donne deux
+jetons : un jeton d'accès (JWT) de 15 minutes et un jeton de renouvellement de 7 jours.
+
+**Demandé par le CDC** : ces deux durées, la rotation automatique du second jeton et des mots de passe
+en bcrypt (§3.3, §6.1). La mémoire et les quotas du Conseiller exigent un utilisateur identifié.
+
+**Choix faits là où le CDC ne dit rien** :
+- **Jeton de renouvellement dans un cookie** que le code de la page ne peut pas lire : un script
+  malveillant glissé dans la page ne peut pas le copier.
+- **Jeton volé** : le jeton de renouvellement change à chaque usage. Si un ancien revient, quelqu'un en
+  a une copie : la session est fermée, pour le voleur comme pour l'utilisateur, qui se reconnecte.
+- **Rien d'utilisable dans la base** : elle ne garde que des empreintes des mots de passe et des jetons.
+- **Mot de passe** : 12 caractères au moins, sans imposer majuscule ni chiffre, ce que le NIST
+  déconseille. Le NIST en demande 15 sans second facteur ; 12 est un compromis pour une saisie sur
+  téléphone. 72 octets au plus, car bcrypt ne lit pas plus loin.
+- **Essais limités** : 10 échecs en 15 minutes sur un compte bloquent les suivants, même avec le bon
+  mot de passe. La réponse et le calcul sont les mêmes que le compte existe ou non.
+- **Erreurs de saisie** : FastAPI renvoie d'office la valeur refusée, donc le mot de passe. L'API ne la
+  renvoie plus, sur toutes ses routes.
+- **Clé de signature** : `JWT_SECRET`, dans `.env`, de 32 octets au moins. Sans elle, les données de
+  marché répondent mais la connexion échoue, et le journal de l'API dit pourquoi.
+- **Données de marché ouvertes** : elles se lisent sans compte jusqu'aux droits d'accès (ligne 4.3).
+
+**Alternatives écartées** : Argon2id, premier choix de l'OWASP, car le CDC demande bcrypt, qui reste
+accepté ; le jeton de renouvellement dans le stockage du navigateur, lisible par tout script de la
+page ; Redis pour compter les échecs, car MongoDB suffit et efface seul les anciens.
+
+**Vérifications** : 13 tests, et le parcours complet dans un navigateur sur une base temporaire. Une
+collection Postman de 59 requêtes teste toute l'API, comptes compris ; elle passe sur une copie des
+données réelles.
+
+**Limites** :
+- Pas encore faits : connexion Google et GitHub, double authentification, alerte de connexion
+  inhabituelle, chiffrement AES des empreintes (§6.1), vérification de l'email et mot de passe oublié.
+- Rien ne prouve donc qu'un email appartient à celui qui s'inscrit.
+- Un jeton d'accès déjà donné reste valable jusqu'à 15 minutes après la déconnexion.
+- Qui connaît un email peut bloquer sa connexion en ratant 10 essais. La limite par adresse IP, que le
+  CDC confie à Nginx et Redis (§3.3), est à poser avant d'ouvrir l'API sur internet.
+- Deux onglets qui renouvellent la session au même instant la ferment. La page de chat (ligne 4.4)
+  devra les faire passer l'un après l'autre.
+- Une connexion a pris de 1 à 4 secondes sur ce PC, saturé pendant les essais : bcrypt est lent exprès.
+
+**Décideurs** : Nick (31/12/2026) pour le périmètre, choix proposés à sa relecture.
+
+---
+
 ## 2026-12-31 : API complétée pour le Conseiller et le dashboard
 
 **Décision** (ligne 4.1, CDC §2.2.5) : l'API donne maintenant les indicateurs, les prévisions, les

@@ -1,7 +1,7 @@
 """API REST BRVM·AI — données de marché, Safety Score, obligations, indices.
 
-Socle de lecture (CDC §4.1, couche L4). Auth/WebSocket/rate-limiting (§3.3) : phases
-ultérieures. Documentation interactive auto-générée sur ``/docs``.
+Socle de lecture (CDC §4.1, couche L4), et comptes dans ``auth.py``. WebSocket et rate-limiting
+(§3.3) : phases ultérieures. Documentation interactive auto-générée sur ``/docs``.
 
 Les collections sont stockées par jour ; les endpoints « instantanés » (`/stocks`,
 `/bonds`, `/market`) acceptent `?date=AAAA-MM-JJ` et renvoient l'état de la séance la plus
@@ -17,10 +17,13 @@ from datetime import date as Date
 from datetime import datetime, timedelta
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 
+from . import auth
 from .db import get_db
 from .models import (
     Avis,
@@ -52,6 +55,15 @@ app = FastAPI(
     version="0.2.0",
     description="Données de marché BRVM, scores, prévisions de risque, dividendes et avis.",
 )
+app.include_router(auth.router)
+
+
+@app.exception_handler(RequestValidationError)
+def _saisie_invalide(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Erreur 422 de FastAPI, sans ce qui a été saisi : ce peut être un mot de passe."""
+    erreurs = [{cle: erreur[cle] for cle in ("type", "loc", "msg")} for erreur in exc.errors()]
+    return JSONResponse({"detail": erreurs}, status_code=422)
+
 
 RECUL_COURS = timedelta(days=30)  # au-delà, un cours est trop ancien pour un rendement
 _SCORE_KEYS = ("safety_score", "fiabilite", "lecture_incomplete", "note_comptes")

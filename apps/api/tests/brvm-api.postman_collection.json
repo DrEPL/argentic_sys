@@ -1,0 +1,1777 @@
+{
+  "info": {
+    "name": "BRVM·AI API",
+    "description": "Tests de l'API : comptes et connexion, actions, obligations, marché.\n\nÀ lancer en entier et dans l'ordre (Run collection), car des requêtes se servent des réponses précédentes. L'API doit tourner à l'adresse de la variable `baseUrl`, sur une base remplie. Chaque lancement crée deux comptes d'essai en `@example.com`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Comptes et connexion",
+      "item": [
+        {
+          "name": "Créer un compte",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Un compte neuf à chaque lancement, avec un mot de passe au hasard.",
+                  "const auHasard = () => pm.variables.replaceIn(\"{{$guid}}\");",
+                  "pm.collectionVariables.set(\"email\", `postman-${auHasard()}@example.com`);",
+                  "pm.collectionVariables.set(\"motDePasse\", auHasard());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 : compte créé\", () => pm.response.to.have.status(201));",
+                  "const compte = pm.response.json();",
+                  "pm.test(\"Rien d'autre que l'identifiant, l'email et la date\", () => {",
+                  "  pm.expect(compte).to.have.all.keys(\"user_id\", \"email\", \"created_at\");",
+                  "  pm.expect(compte.email).to.eql(pm.collectionVariables.get(\"email\"));",
+                  "});",
+                  "pm.test(\"Date de création en UTC, à l'instant\", () => {",
+                  "  pm.expect(compte.created_at).to.match(/Z$/);",
+                  "  pm.expect(Math.abs(Date.now() - new Date(compte.created_at))).to.be.below(5 * 60 * 1000);",
+                  "});",
+                  "pm.collectionVariables.set(\"userId\", compte.user_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"mot_de_passe\": \"{{motDePasse}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser un email déjà pris, même en majuscules",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"emailMajuscules\", pm.collectionVariables.get(\"email\").toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"409 : un compte existe déjà\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailMajuscules}}\",\n  \"mot_de_passe\": \"{{motDePasse}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser un mot de passe de 11 caractères",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : trop court\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));",
+                  "pm.test(\"Le message dit combien il en faut\", () => {",
+                  "  pm.expect(pm.response.json().detail[0].loc).to.eql([\"body\", \"mot_de_passe\"]);",
+                  "  pm.expect(pm.response.json().detail[0].msg).to.include(\"12 caractères\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"court@example.com\",\n  \"mot_de_passe\": \"onze-lettre\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser un mot de passe de plus de 72 octets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : trop long\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"long@example.com\",\n  \"mot_de_passe\": \"ééééééééééééééééééééééééééééééééééééé\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser un email mal écrit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : email invalide\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pas-un-email\",\n  \"mot_de_passe\": \"{{motDePasse}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser une inscription sans email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : email manquant\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mot_de_passe\": \"{{motDePasse}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Se tromper de mot de passe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : connexion refusée\", () => pm.response.to.have.status(401));",
+                  "pm.collectionVariables.set(\"refus\", pm.response.text());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{email}}"
+                },
+                {
+                  "key": "password",
+                  "value": "un-mauvais-mot-de-passe"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Essayer un compte inconnu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : connexion refusée\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Même réponse qu'avec un mauvais mot de passe : elle ne dit pas si le compte existe\", () =>",
+                  "  pm.expect(pm.response.text()).to.eql(pm.collectionVariables.get(\"refus\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "inconnu-{{$guid}}@example.com"
+                },
+                {
+                  "key": "password",
+                  "value": "un-mauvais-mot-de-passe"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Se connecter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : connecté\", () => pm.response.to.have.status(200));",
+                  "const deBase64 = require(\"atob\");",
+                  "const acces = pm.response.json();",
+                  "pm.test(\"Jeton d'accès de 15 minutes, au nom du compte\", () => {",
+                  "  pm.expect(acces).to.have.all.keys(\"access_token\", \"token_type\", \"expires_in\");",
+                  "  pm.expect(acces.token_type).to.eql(\"bearer\");",
+                  "  pm.expect(acces.expires_in).to.eql(900);",
+                  "  const contenu = acces.access_token.split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\");",
+                  "  const { sub, iat, exp } = JSON.parse(deBase64(contenu));",
+                  "  pm.expect(sub).to.eql(pm.collectionVariables.get(\"userId\"));",
+                  "  pm.expect(exp - iat).to.eql(900);",
+                  "});",
+                  "pm.test(\"Cookie de renouvellement de 7 jours, illisible par la page\", () => {",
+                  "  const cookie = pm.response.headers.get(\"Set-Cookie\").toLowerCase();",
+                  "  [\"httponly\", \"secure\", \"samesite=strict\", \"path=/auth\", \"max-age=604800\"].forEach((attribut) =>",
+                  "    pm.expect(cookie).to.include(attribut));",
+                  "});",
+                  "pm.test(\"Réponse jamais mise en cache\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"));",
+                  "pm.collectionVariables.set(\"acces\", pm.response.json().access_token);",
+                  "pm.collectionVariables.set(\"cookie\", pm.response.headers.get(\"Set-Cookie\").split(\";\")[0]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{email}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{motDePasse}}"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Lire son compte",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : compte reconnu\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"C'est le bon compte\", () => {",
+                  "  pm.expect(pm.response.json().user_id).to.eql(pm.collectionVariables.get(\"userId\"));",
+                  "  pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"email\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{acces}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser une lecture sans jeton",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : jeton absent\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"La réponse demande un jeton\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.eql(\"Bearer\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me"
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser un jeton dont le contenu a été changé",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enBase64 = require(\"btoa\");",
+                  "const b64 = (objet) =>",
+                  "  enBase64(JSON.stringify(objet)).replace(/=/g, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+                  "const [entete, , signature] = pm.collectionVariables.get(\"acces\").split(\".\");",
+                  "const contenu = b64({ sub: pm.collectionVariables.get(\"userId\"), exp: 4102444800 }); // l'an 2100",
+                  "pm.variables.set(\"accesFalsifie\", `${entete}.${contenu}.${signature}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : signature fausse\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accesFalsifie}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser un jeton sans signature",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enBase64 = require(\"btoa\");",
+                  "const b64 = (objet) =>",
+                  "  enBase64(JSON.stringify(objet)).replace(/=/g, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+                  "const contenu = b64({ sub: pm.collectionVariables.get(\"userId\"), exp: 4102444800 });",
+                  "pm.variables.set(\"accesSansSignature\", `${b64({ alg: \"none\", typ: \"JWT\" })}.${contenu}.`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : signature absente\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accesSansSignature}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser de prolonger une session sans cookie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : aucune session\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/refresh"
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Prolonger la session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : session prolongée\", () => pm.response.to.have.status(200));",
+                  "const ancien = pm.collectionVariables.get(\"cookie\");",
+                  "pm.collectionVariables.set(\"ancienCookie\", ancien);",
+                  "pm.test(\"Le jeton de renouvellement a été remplacé\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"Set-Cookie\").split(\";\")[0]).to.not.eql(ancien));",
+                  "pm.collectionVariables.set(\"acces\", pm.response.json().access_token);",
+                  "pm.collectionVariables.set(\"cookie\", pm.response.headers.get(\"Set-Cookie\").split(\";\")[0]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/refresh",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie}}"
+              }
+            ]
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Utiliser le nouveau jeton d'accès",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : compte reconnu\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{acces}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Rejouer l'ancien jeton de renouvellement, comme un voleur",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : jeton déjà utilisé\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/refresh",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{ancienCookie}}"
+              }
+            ]
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Vérifier que la session volée est fermée pour tous",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : session fermée\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/refresh",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie}}"
+              }
+            ]
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Se reconnecter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : connecté\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"acces\", pm.response.json().access_token);",
+                  "pm.collectionVariables.set(\"cookie\", pm.response.headers.get(\"Set-Cookie\").split(\";\")[0]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{email}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{motDePasse}}"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Se déconnecter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 : déconnecté\", () => pm.response.to.have.status(204));",
+                  "pm.test(\"Le cookie est effacé\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"Set-Cookie\").toLowerCase()).to.include(\"max-age=0\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/logout",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie}}"
+              }
+            ]
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuser de prolonger après la déconnexion",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 : session fermée\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/refresh",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cookie}}"
+              }
+            ]
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Créer un second compte",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"emailBloque\", `bloque-${pm.collectionVariables.get(\"email\")}`);",
+                  "pm.collectionVariables.set(\"essais\", 0);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 : compte créé\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailBloque}}\",\n  \"mot_de_passe\": \"{{motDePasse}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Se tromper 10 fois de suite",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const essais = Number(pm.collectionVariables.get(\"essais\")) + 1;",
+                  "pm.collectionVariables.set(\"essais\", essais);",
+                  "pm.test(`401 : échec n° ${essais}`, () => pm.response.to.have.status(401));",
+                  "if (essais < 10) pm.execution.setNextRequest(pm.info.requestName); // revient ici"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{emailBloque}}"
+                },
+                {
+                  "key": "password",
+                  "value": "un-mauvais-mot-de-passe"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Trouver le compte bloqué, même avec le bon mot de passe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"429 : trop d'essais\", () => pm.response.to.have.status(429));",
+                  "pm.test(\"La réponse dit d'attendre 15 minutes au plus\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"Retry-After\")).to.eql(\"900\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{emailBloque}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{motDePasse}}"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Vérifier que l'autre compte n'est pas bloqué",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : connecté\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{email}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{motDePasse}}"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const motDePasse = pm.collectionVariables.get(\"motDePasse\");",
+              "pm.test(\"Le mot de passe n'est pas dans la réponse\", () =>",
+              "  pm.expect(pm.response.text()).to.not.include(motDePasse));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Actions",
+      "item": [
+        {
+          "name": "Classement des actions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : liste reçue\", () => pm.response.to.have.status(200));",
+                  "const actions = pm.response.json();",
+                  "pm.test(\"Au moins 40 actions, sans doublon ni titre radié\", () => {",
+                  "  pm.expect(actions.length).to.be.at.least(40);",
+                  "  pm.expect(new Set(actions.map((a) => a.ticker)).size).to.eql(actions.length);",
+                  "  pm.expect(actions.filter((a) => a.statut === \"radie\")).to.eql([]);",
+                  "});",
+                  "pm.test(\"De la plus sûre à la plus risquée, puis lectures incomplètes, puis sans score\", () => {",
+                  "  const rang = (a) => (a.safety_score == null ? 2 : a.lecture_incomplete ? 1 : 0);",
+                  "  actions.slice(1).forEach((a, i) => {",
+                  "    const precedente = actions[i];",
+                  "    pm.expect(rang(precedente), a.ticker).to.be.at.most(rang(a));",
+                  "    if (rang(precedente) === rang(a) && rang(a) < 2)",
+                  "      pm.expect(precedente.safety_score, a.ticker).to.be.at.least(a.safety_score);",
+                  "  });",
+                  "});",
+                  "pm.test(\"Chaque score est entre 0 et 100, et daté\", () =>",
+                  "  actions.filter((a) => a.safety_score != null).forEach((a) => {",
+                  "    pm.expect(a.safety_score, a.ticker).to.be.within(0, 100);",
+                  "    pm.expect(a.date_score, a.ticker).to.match(/^\\d{4}-\\d\\d-\\d\\d$/);",
+                  "  }));",
+                  "// Pour les requêtes suivantes",
+                  "const ticker = pm.variables.get(\"ticker\");",
+                  "const { date_score, secteur } = actions.find((a) => a.ticker === ticker);",
+                  "const veille = new Date(new Date(date_score) - 24 * 3600 * 1000).toISOString().slice(0, 10);",
+                  "const suspendue = actions.find((a) => a.statut === \"suspendu\");",
+                  "pm.collectionVariables.set(\"dateScore\", date_score);",
+                  "pm.collectionVariables.set(\"veille\", veille);",
+                  "pm.collectionVariables.set(\"secteur\", secteur);",
+                  "pm.collectionVariables.set(\"suspendue\", suspendue ? suspendue.ticker : \"\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks"
+          }
+        },
+        {
+          "name": "Actions d'un secteur",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : liste reçue\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Seulement ce secteur, avec notre action\", () => {",
+                  "  const actions = pm.response.json();",
+                  "  actions.forEach((a) => pm.expect(a.secteur).to.eql(pm.collectionVariables.get(\"secteur\")));",
+                  "  pm.expect(actions.map((a) => a.ticker)).to.include(pm.variables.get(\"ticker\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks?secteur={{secteur}}"
+          }
+        },
+        {
+          "name": "Actions à une date passée",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : liste reçue\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Aucun score postérieur à la date demandée\", () => {",
+                  "  const dates = pm.response.json().map((a) => a.date_score).filter(Boolean);",
+                  "  pm.expect(dates).to.not.be.empty;",
+                  "  dates.forEach((d) => pm.expect(d <= pm.collectionVariables.get(\"veille\"), d).to.be.true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks?date={{veille}}"
+          }
+        },
+        {
+          "name": "Refuser une date mal écrite",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : date invalide\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks?date=hier"
+          }
+        },
+        {
+          "name": "Fiche d'une action",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : fiche reçue\", () => pm.response.to.have.status(200));",
+                  "const fiche = pm.response.json();",
+                  "const lignes = fiche.history;",
+                  "pm.test(\"Score de la même séance que le classement\", () =>",
+                  "  pm.expect(fiche.date_score).to.eql(pm.collectionVariables.get(\"dateScore\")));",
+                  "pm.test(\"90 séances d'historique, avec la clôture en dollars\", () => {",
+                  "  pm.expect(lignes).to.have.lengthOf(90);",
+                  "  lignes.forEach((l) => pm.expect(l.close_usd, l.date).to.be.within(l.close / 1000, l.close / 300));",
+                  "});",
+                  "pm.test(\"Nombre d'actions et métriques de risque présents\", () => {",
+                  "  pm.expect(fiche.nombre_actions).to.be.above(0);",
+                  "  pm.expect(fiche.metrics).to.include.keys(\"volatilite\", \"var95\", \"max_drawdown\", \"beta\");",
+                  "});",
+                  "const jours = lignes.map((l) => l.date);",
+                  "pm.test(\"Du plus ancien au plus récent, sans doublon\", () =>",
+                  "  pm.expect(jours).to.eql([...new Set(jours)].sort()));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{ticker}}"
+          }
+        },
+        {
+          "name": "Fiche demandée en minuscules, sur 5 séances",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"tickerMinuscules\", pm.variables.get(\"ticker\").toLowerCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : fiche reçue\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"La bonne action, avec 5 séances\", () => {",
+                  "  pm.expect(pm.response.json().ticker).to.eql(pm.variables.get(\"ticker\"));",
+                  "  pm.expect(pm.response.json().history).to.have.lengthOf(5);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{tickerMinuscules}}?days=5"
+          }
+        },
+        {
+          "name": "Refuser une action inconnue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 : titre inconnu\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/ZZZZ"
+          }
+        },
+        {
+          "name": "Refuser zéro séance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : au moins une séance\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{ticker}}?days=0"
+          }
+        },
+        {
+          "name": "Historique des cours",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : cours reçus\", () => pm.response.to.have.status(200));",
+                  "const lignes = pm.response.json();",
+                  "pm.test(\"30 séances cohérentes : plus bas <= ouverture et clôture <= plus haut\", () => {",
+                  "  pm.expect(lignes).to.have.lengthOf(30);",
+                  "  lignes.forEach((l) => {",
+                  "    pm.expect(l.low, l.date).to.be.above(0).and.at.most(Math.min(l.open, l.close));",
+                  "    pm.expect(l.high, l.date).to.be.at.least(Math.max(l.open, l.close));",
+                  "    pm.expect(l.volume, l.date).to.be.at.least(0);",
+                  "  });",
+                  "});",
+                  "const jours = lignes.map((l) => l.date);",
+                  "pm.test(\"Du plus ancien au plus récent, sans doublon\", () =>",
+                  "  pm.expect(jours).to.eql([...new Set(jours)].sort()));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{ticker}}/history?days=30"
+          }
+        },
+        {
+          "name": "Courbe de sûreté",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : scores reçus\", () => pm.response.to.have.status(200));",
+                  "const lignes = pm.response.json();",
+                  "pm.test(\"Le dernier point est celui du classement\", () =>",
+                  "  pm.expect(lignes[lignes.length - 1].date).to.eql(pm.collectionVariables.get(\"dateScore\")));",
+                  "const jours = lignes.map((l) => l.date);",
+                  "pm.test(\"Du plus ancien au plus récent, sans doublon\", () =>",
+                  "  pm.expect(jours).to.eql([...new Set(jours)].sort()));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{ticker}}/scores"
+          }
+        },
+        {
+          "name": "Indicateurs techniques",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : indicateurs reçus\", () => pm.response.to.have.status(200));",
+                  "const lignes = pm.response.json();",
+                  "pm.test(\"30 séances, RSI entre 0 et 100, bandes de Bollinger dans l'ordre\", () => {",
+                  "  pm.expect(lignes).to.have.lengthOf(30);",
+                  "  lignes.forEach((l) => {",
+                  "    pm.expect(l.rsi14, l.date).to.be.within(0, 100);",
+                  "    pm.expect(l.bollinger_bas, l.date).to.be.at.most(l.bollinger_moyenne);",
+                  "    pm.expect(l.bollinger_moyenne, l.date).to.be.at.most(l.bollinger_haut);",
+                  "  });",
+                  "});",
+                  "const jours = lignes.map((l) => l.date);",
+                  "pm.test(\"Du plus ancien au plus récent, sans doublon\", () =>",
+                  "  pm.expect(jours).to.eql([...new Set(jours)].sort()));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{ticker}}/indicators?days=30"
+          }
+        },
+        {
+          "name": "Prévisions de risque",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : prévisions reçues\", () => pm.response.to.have.status(200));",
+                  "const { previsions } = pm.response.json();",
+                  "pm.test(\"Horizons de 5, 20 et 60 séances\", () =>",
+                  "  pm.expect(previsions.map((p) => p.horizon)).to.eql([5, 20, 60]));",
+                  "pm.test(\"Scénario bas < cours du jour < scénario haut, et fourchette plus large avec le temps\", () => {",
+                  "  previsions.forEach((p, i) => {",
+                  "    pm.expect(p.prix_5, `${p.horizon} séances`).to.be.above(0).and.below(p.prix_50);",
+                  "    pm.expect(p.prix_95, `${p.horizon} séances`).to.be.above(p.prix_50);",
+                  "    pm.expect(p.volatilite).to.be.within(0.01, 3);",
+                  "    if (i) pm.expect(p.prix_95 - p.prix_5).to.be.above(previsions[i - 1].prix_95 - previsions[i - 1].prix_5);",
+                  "  });",
+                  "});",
+                  "pm.test(\"La justesse passée accompagne chaque fourchette\", () =>",
+                  "  previsions.forEach(({ justesse: j }) => {",
+                  "    pm.expect(j.previsions).to.be.above(0);",
+                  "    pm.expect(j.dedans + j.sous + j.sur).to.be.closeTo(1, 0.001);",
+                  "  }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{ticker}}/predictions"
+          }
+        },
+        {
+          "name": "Pas de prévision pour une action suspendue",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"suspendue\")) pm.execution.skipRequest(); // aucune ce jour-là"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 : pas de prévision\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{suspendue}}/predictions"
+          }
+        },
+        {
+          "name": "Comptes annuels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : comptes reçus\", () => pm.response.to.have.status(200));",
+                  "const exercices = pm.response.json();",
+                  "pm.test(\"Du dernier exercice au plus ancien, sans doublon\", () => {",
+                  "  const annees = exercices.map((e) => e.exercice);",
+                  "  pm.expect(annees).to.not.be.empty;",
+                  "  pm.expect(annees).to.eql([...new Set(annees)].sort((a, b) => b - a));",
+                  "});",
+                  "pm.test(\"PER du dernier exercice, avec la date du cours utilisé\", () => {",
+                  "  pm.expect(exercices[0].per).to.be.above(0);",
+                  "  pm.expect(exercices[0].date_cours).to.match(/^\\d{4}-\\d\\d-\\d\\d$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/stocks/{{ticker}}/fundamentals"
+          }
+        },
+        {
+          "name": "Dividendes d'une action",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : dividendes reçus\", () => pm.response.to.have.status(200));",
+                  "const dividendes = pm.response.json();",
+                  "pm.test(\"Seulement cette action, du paiement le plus récent au plus ancien\", () => {",
+                  "  pm.expect(dividendes).to.not.be.empty;",
+                  "  dividendes.forEach((d) => pm.expect(d.ticker).to.eql(pm.variables.get(\"ticker\")));",
+                  "  const jours = dividendes.map((d) => d.date_paiement);",
+                  "  pm.expect(jours).to.eql([...jours].sort().reverse());",
+                  "});",
+                  "pm.test(\"Net <= brut, et rendement plausible\", () =>",
+                  "  dividendes.forEach((d) => {",
+                  "    if (d.net != null && d.brut != null) pm.expect(d.net, d.exercice).to.be.at.most(d.brut);",
+                  "    if (d.rendement_pct != null) pm.expect(d.rendement_pct, d.exercice).to.be.within(0, 40);",
+                  "  }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/dividends?ticker={{ticker}}"
+          }
+        },
+        {
+          "name": "Dividendes payés en 2026",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : dividendes reçus\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Tous payés en 2026\", () => {",
+                  "  const jours = pm.response.json().map((d) => d.date_paiement);",
+                  "  pm.expect(jours).to.not.be.empty;",
+                  "  jours.forEach((j) => pm.expect(j).to.match(/^2026-/));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/dividends?debut=2026-01-01&fin=2026-12-31&limit=500"
+          }
+        },
+        {
+          "name": "Refuser les dividendes d'une action inconnue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 : titre inconnu\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/dividends?ticker=ZZZZ"
+          }
+        },
+        {
+          "name": "Refuser plus de 500 dividendes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : 500 au plus\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/dividends?limit=501"
+          }
+        },
+        {
+          "name": "Avis d'une action",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : avis reçus\", () => pm.response.to.have.status(200));",
+                  "const avis = pm.response.json();",
+                  "pm.test(\"Seulement cette action, du plus récent au plus ancien, avec le lien du PDF\", () => {",
+                  "  pm.expect(avis).to.have.lengthOf.within(1, 20);",
+                  "  avis.forEach((a) => {",
+                  "    pm.expect(a.ticker).to.eql(pm.variables.get(\"ticker\"));",
+                  "    if (a.document) pm.expect(a.document).to.match(/^https:\\/\\//);",
+                  "  });",
+                  "  const jours = avis.map((a) => a.published_at || \"\");",
+                  "  pm.expect(jours).to.eql([...jours].sort().reverse());",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/notices?ticker={{ticker}}&limit=20"
+          }
+        },
+        {
+          "name": "Avis de dividende",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : avis reçus\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Seulement cette famille\", () => {",
+                  "  pm.expect(pm.response.json()).to.not.be.empty;",
+                  "  pm.response.json().forEach((a) => pm.expect(a.famille).to.eql(\"dividende\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/notices?famille=dividende&limit=20"
+          }
+        },
+        {
+          "name": "Avis de juillet 2026",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : avis reçus\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Publiés en juillet, ou prenant effet en juillet\", () => {",
+                  "  pm.expect(pm.response.json()).to.not.be.empty;",
+                  "  pm.response.json().forEach((a) =>",
+                  "    pm.expect([a.published_at, a.date_effet].join(\" \"), a.titre).to.include(\"2026-07-\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/notices?debut=2026-07-01&fin=2026-07-31&limit=500"
+          }
+        },
+        {
+          "name": "Refuser une famille d'avis inconnue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 : famille inconnue\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"L'erreur ne répète pas la saisie\", () => pm.expect(pm.response.text()).to.not.include('\"input\"'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/notices?famille=inconnue"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Obligations",
+      "item": [
+        {
+          "name": "Classement des obligations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : liste reçue\", () => pm.response.to.have.status(200));",
+                  "const obligations = pm.response.json();",
+                  "pm.test(\"Au moins 150 obligations d'une même séance, sans doublon\", () => {",
+                  "  pm.expect(obligations.length).to.be.at.least(150);",
+                  "  pm.expect(new Set(obligations.map((o) => o.code)).size).to.eql(obligations.length);",
+                  "  pm.expect(new Set(obligations.map((o) => o.date)).size).to.eql(1);",
+                  "});",
+                  "pm.test(\"De la plus sûre à la moins sûre, puis notes anciennes, puis sans note\", () => {",
+                  "  const rang = (o) => (o.note == null ? 2 : o.note_ancienne ? 1 : 0);",
+                  "  obligations.slice(1).forEach((o, i) => {",
+                  "    const precedente = obligations[i];",
+                  "    pm.expect(rang(precedente), o.code).to.be.at.most(rang(o));",
+                  "    if (rang(precedente) === rang(o) && rang(o) < 2)",
+                  "      pm.expect(precedente.note, o.code).to.be.at.least(o.note);",
+                  "  });",
+                  "});",
+                  "pm.test(\"Une note entre 0 et 100, ou la raison de son absence\", () =>",
+                  "  obligations.forEach((o) => {",
+                  "    if (o.note == null) pm.expect(o.motif, o.code).to.be.a(\"string\").and.not.empty;",
+                  "    else pm.expect(o.note, o.code).to.be.within(0, 100);",
+                  "  }));",
+                  "pm.collectionVariables.set(\"obligation\", obligations[0].code);",
+                  "pm.collectionVariables.set(\"noteObligation\", obligations[0].note);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/bonds"
+          }
+        },
+        {
+          "name": "Obligations d'États",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : liste reçue\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Seulement des obligations souveraines\", () => {",
+                  "  pm.expect(pm.response.json()).to.not.be.empty;",
+                  "  pm.response.json().forEach((o) => pm.expect(o.type, o.code).to.eql(\"souveraine\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/bonds?type=souveraine"
+          }
+        },
+        {
+          "name": "Détail d'une obligation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : détail reçu\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Même note que dans le classement, avec les agences qui l'expliquent\", () => {",
+                  "  const o = pm.response.json();",
+                  "  pm.expect(o.note).to.eql(Number(pm.collectionVariables.get(\"noteObligation\")));",
+                  "  pm.expect(o.agences).to.not.be.empty;",
+                  "  pm.expect(o.niveau).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/bonds/{{obligation}}"
+          }
+        },
+        {
+          "name": "Refuser une obligation inconnue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 : obligation inconnue\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/bonds/ZZZZ"
+          }
+        },
+        {
+          "name": "Obligations avant le premier bulletin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : liste reçue\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Liste vide\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/bonds?date=1990-01-01"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Marché et état",
+      "item": [
+        {
+          "name": "État de l'API",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : API en marche\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Chaque collection contient des données\", () => {",
+                  "  pm.expect(pm.response.json().status).to.eql(\"ok\");",
+                  "  Object.entries(pm.response.json().collections).forEach(([nom, n]) => pm.expect(n, nom).to.be.above(0));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          }
+        },
+        {
+          "name": "État des données",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : état reçu\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Un état connu pour chaque jeu de données\", () => {",
+                  "  pm.expect(pm.response.json()).to.not.be.empty;",
+                  "  pm.response.json().forEach((j) =>",
+                  "    pm.expect(j.statut, j.jeu).to.be.oneOf([\"a_jour\", \"en_retard\", \"incomplet\"]));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/data-status"
+          }
+        },
+        {
+          "name": "Indices",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : indices reçus\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Le BRVM Composite est là, avec son niveau\", () => {",
+                  "  const composite = pm.response.json().find((i) => i.code === \"BRVMC\");",
+                  "  pm.expect(composite.close).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/indices"
+          }
+        },
+        {
+          "name": "Historique d'un indice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : niveaux reçus\", () => pm.response.to.have.status(200));",
+                  "const lignes = pm.response.json();",
+                  "pm.test(\"10 séances\", () => pm.expect(lignes).to.have.lengthOf(10));",
+                  "const jours = lignes.map((l) => l.date);",
+                  "pm.test(\"Du plus ancien au plus récent, sans doublon\", () =>",
+                  "  pm.expect(jours).to.eql([...new Set(jours)].sort()));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/indices/BRVMC/history?days=10"
+          }
+        },
+        {
+          "name": "Refuser un indice inconnu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 : indice inconnu\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/indices/ZZZZ/history"
+          }
+        },
+        {
+          "name": "Résumé du marché",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 : résumé reçu\", () => pm.response.to.have.status(200));",
+                  "const marche = pm.response.json();",
+                  "pm.test(\"5 plus fortes hausses et 5 plus fortes baisses, dans l'ordre\", () => {",
+                  "  const hausses = marche.hausses.map((m) => m.variation_jour_pct);",
+                  "  const baisses = marche.baisses.map((m) => m.variation_jour_pct);",
+                  "  pm.expect(hausses).to.have.lengthOf(5).and.to.eql([...hausses].sort((a, b) => b - a));",
+                  "  pm.expect(baisses).to.have.lengthOf(5).and.to.eql([...baisses].sort((a, b) => a - b));",
+                  "});",
+                  "pm.test(\"Dollar entre 300 et 1 000 FCFA, et indices du jour seulement\", () => {",
+                  "  pm.expect(marche.dollar.fcfa).to.be.within(300, 1000);",
+                  "  pm.expect(marche.indices).to.not.be.empty;",
+                  "  marche.indices.forEach((i) => pm.expect(i.date, i.code).to.eql(marche.date));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/market"
+          }
+        },
+        {
+          "name": "Refuser une écriture sur les données de marché",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"405 : lecture seule\", () => pm.response.to.have.status(405));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/stocks",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "ticker",
+      "value": "SNTS"
+    }
+  ]
+}
