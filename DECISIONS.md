@@ -5,6 +5,54 @@ Une décision par bloc, la plus récente en haut.
 
 ---
 
+## 2026-12-31 : API complétée pour le Conseiller et le dashboard
+
+**Décision** (ligne 4.1, CDC §2.2.5) : l'API donne maintenant les indicateurs, les prévisions, les
+fondamentaux, les dividendes et les avis, par cinq nouvelles routes. `/bonds` donne la note de risque
+et classe les obligations de la plus sûre à la moins sûre. L'API reste en lecture seule ; les comptes et
+les droits d'accès viennent aux lignes 4.2 et 4.3.
+
+**Demandé par le CDC** : des données datées et sourcées pour le Conseiller, qui ne calcule rien
+lui-même (§4.3), et un calendrier des dividendes avec leur rendement (F03-09).
+
+**Choix faits là où le CDC ne dit rien** :
+- **Une route par sujet**, plutôt qu'une fiche unique : le Conseiller ne lit que ce que la question
+  demande.
+- **Dates** : `/stocks` et `/bonds` ne disaient pas de quelle séance venaient leurs notes. Elles le
+  disent (`date_score`, `date`).
+- **Rendement d'un dividende** : le net divisé par le dernier cours d'avant le détachement, tous deux
+  par action de l'époque. Le cours en base, ajusté des fractionnements, est donc ramené à l'époque.
+  Sans cours dans les 30 jours d'avant, le rendement reste vide.
+- **`net_ajuste`** : le net par action d'aujourd'hui. Sonatel a payé 1 740 F par action pour 2025,
+  avant son fractionnement par 10. Face au cours actuel, il faut lire 174 F.
+- **Justesse des fourchettes** : chaque prévision est accompagnée de la part des cours vraiment finis
+  dans leur fourchette sur un an, pour ne pas annoncer 90 % quand la dernière année donne 80 %.
+- **Période des avis** : elle retient aussi les avis qui prennent effet dans la période. Une assemblée
+  d'août annoncée en juillet sort dans les deux mois.
+- **Pendant le batch** : les cours des obligations arrivent avant leurs notes. `/bonds` reste sur la
+  dernière séance notée tant que la suivante ne l'est pas.
+- **Titre inconnu** : erreur 404, pour ne pas laisser croire à une société sans dividende.
+- **Index par date** : l'API le crée à sa première connexion sur les cinq collections lues par séance.
+  Sans lui, chaque lecture parcourt tout l'historique, qui grossit chaque jour.
+
+**Alternatives écartées** : ne donner que les notes d'agences des obligations, car le Conseiller doit
+citer les plus sûres (§4.3.2) ; reprendre les ratios du dépôt public, déjà écartés le 28/12/2026.
+
+**Vérifications** sur la base réelle, au 30/12/2026 : les 48 titres et les 217 obligations répondent.
+46 titres ont des prévisions (SEMC et SICC sont suspendus) et 202 obligations une note. 310 dividendes
+sur 328 ont un rendement, de 6,6 % en médiane.
+
+**Limites** :
+- 17 dividendes n'ont pas de net en FCFA connu, et un autre (SLBC, exercice 2023) n'a pas de cours assez
+  récent : pas de rendement.
+- Un dividende exceptionnel versé avec l'ordinaire gonfle le rendement (FTSC, exercice 2024 : 30,9 %).
+- 235 avis n'ont pas de date de publication et viennent en dernier.
+- La cible de 200 ms (§3.1) n'a pas pu être vérifiée : le PC était trop chargé pendant les mesures.
+
+**Décideurs** : Nick (31/12/2026) pour le périmètre, choix proposés à sa relecture.
+
+---
+
 ## 2026-12-31 : Note de risque des obligations, tirée des notes d'agences
 
 **Décision** (CDC §4.3.2) : `obligations.py` note chaque obligation de 0 à 100 à chaque séance. La note

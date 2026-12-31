@@ -9,10 +9,16 @@ from pymongo.database import Database
 
 from .config import MONGO_DB, MONGO_URI
 
+# Collections lues par séance : sans index sur la date, chaque lecture parcourt tout l'historique.
+PAR_SEANCE = ("market_data", "bonds", "bond_scores", "risk_scores", "predictions")
+
 
 @lru_cache(maxsize=1)
 def get_client() -> MongoClient:
-    return MongoClient(MONGO_URI)
+    client: MongoClient = MongoClient(MONGO_URI)
+    for collection in PAR_SEANCE:
+        client[MONGO_DB][collection].create_index("date")
+    return client
 
 
 def get_db() -> Database:

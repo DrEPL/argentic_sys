@@ -15,7 +15,7 @@ from brvm_api.config import MONGO_URI
 from brvm_api.db import get_db
 from brvm_api.main import app
 
-VEILLE, SEANCE = datetime(2026, 7, 15), datetime(2026, 7, 16)
+VEILLE, SEANCE, LENDEMAIN = (datetime(2026, 7, jour) for jour in (15, 16, 17))
 COURS = {  # veille, séance
     "SNTS": (100.0, 105.0),
     "NTLC": (200.0, 190.0),
@@ -30,6 +30,8 @@ COMPTES = {
         "prix": {"valeur": None, "mediane": 12.5, "groupe": "SERVICES FINANCIERS", "points": 0.0}
     },
 }
+
+PDF = "https://www.brvm.org/avis.pdf"
 
 client = TestClient(app)
 
@@ -117,6 +119,102 @@ def _remplir(db: Database) -> None:
             },
         ]
     )
+    commun = {"date": SEANCE, "seances_suivies": 14, "seances_echangees": 1}
+    agences = [{"agence": "GCR", "echelle": "régionale", "long_terme": "AA", "date": VEILLE}]
+    detail = {"niveau": "BB-", "origine": "obligation", "agences": agences, "vie_moyenne": 2.5}
+    db["bond_scores"].insert_many(
+        [
+            {"code": "TPCI.O1", "note": None, "motif": "sans_note_agence", **commun},
+            {"code": "SNTS.O1", "note": 90.0, "note_ancienne": True, **commun},
+            {"code": "FSNTS.O1", "note": 60.0, "note_ancienne": False, **commun, **detail},
+        ]
+    )
+    # Cours arrivés pendant le batch, avant les notes de la séance.
+    db["bonds"].insert_one({"code": "TPCI.O1", "titre": "Trésor ivoirien", "date": LENDEMAIN})
+    db["indicators"].insert_many(
+        [
+            {"ticker": "SNTS", "date": VEILLE, "rsi14": 48.123456, "atr14": None},
+            {"ticker": "SNTS", "date": SEANCE, "rsi14": 55.0, "atr14": 2.5},
+        ]
+    )
+    prevision = {
+        "ticker": "SNTS",
+        "date": SEANCE,
+        "volatilite": 0.2,
+        "volatilite_historique": 0.25,
+        "methode": "garch",
+        "prix_5": 95.0,
+        "prix_50": 105.0,
+        "prix_95": 116.0,
+    }
+    db["predictions"].insert_many([{**prevision, "horizon": h} for h in (20, 5)])
+    # Vendredi d'avant, puis réglage fait à la séance même pour la semaine suivante.
+    db["calibrations"].insert_many(
+        [
+            {"date": j, "horizon": 5, "previsions": 1800, "dedans": d, "sous": 0.06, "sur": 0.07}
+            for j, d in ((datetime(2026, 7, 10), 0.87), (SEANCE, 0.5))
+        ]
+    )
+    db["fundamentals"].insert_many(
+        [
+            {"ticker": "SNTS", "exercice": 2024, "ca": 900, "resultat_net": 90},
+            {
+                "ticker": "SNTS",
+                "exercice": 2025,
+                "ca": 1000,
+                "resultat_net": 100,
+                "per": 10.5,
+                "date_cours": SEANCE,
+            },
+        ]
+    )
+    calendrier = {"devise": "FCFA", "origine_montant": "calendrier", "facteur_ajustement": 1}
+    db["dividends"].insert_many(
+        [
+            {
+                **calendrier,
+                "ticker": "SNTS",
+                "exercice": 2025,
+                "net": 50.0,
+                "date_detachement": SEANCE,
+                "date_paiement": datetime(2026, 7, 20),
+                "facteur_ajustement": 0.1,
+                "document": PDF,
+            },
+            {
+                **calendrier,
+                "ticker": "NTLC",
+                "exercice": 2025,
+                "net": None,
+                "montant_non_verifie": 12.0,
+                "date_paiement": VEILLE,
+            },
+        ]
+    )
+    avis = {"annee": 2026, "document": PDF}
+    ag = {"famille": "assemblee", "categorie": "ag_meeting", "titre": "Assemblée"}
+    db["corporate_events"].insert_many(
+        [
+            {
+                **avis,
+                **ag,
+                "_id": "a",
+                "ticker": "SNTS",
+                "published_at": VEILLE,
+                "date_effet": datetime(2026, 8, 3),
+            },
+            {
+                **avis,
+                "_id": "b",
+                "ticker": None,
+                "famille": "marche",
+                "categorie": "market_closed",
+                "titre": "Jour férié",
+                "published_at": SEANCE,
+            },
+            {**avis, **ag, "_id": "c", "ticker": "NTLC", "published_at": None},
+        ]
+    )
     notes = [
         ("Côte d'Ivoire", "Fitch", "BB-", VEILLE),
         ("Côte d'Ivoire", "Fitch", "BB", SEANCE),
@@ -195,6 +293,7 @@ def test_stock_detail() -> None:
     detail = resp.json()
     assert detail["ticker"] == "SNTS"
     assert (detail["safety_score"], detail["fiabilite"]) == (80.0, 95.0)
+    assert detail["date_score"] == "2026-07-16"
     assert detail["metrics"] == {"beta": 0.9, "indice_beta": "BRVM30"}
     assert (detail["note_comptes"], detail["comptes"]) == (62.0, COMPTES)
     assert [b["close"] for b in detail["history"]] == [100.0, 105.0]
@@ -209,10 +308,92 @@ def test_stock_inconnu_404() -> None:
     assert client.get("/stocks/ZZZZ").status_code == 404
 
 
+def test_titre_inconnu_ou_sans_donnee() -> None:
+    for route in (
+        "/stocks/ZZZZ/indicators",
+        "/stocks/ZZZZ/predictions",
+        "/stocks/ZZZZ/fundamentals",
+        "/dividends?ticker=ZZZZ",
+        "/notices?ticker=ZZZZ",
+    ):
+        assert client.get(route).status_code == 404, route
+    # Titre connu : une liste vide veut dire « aucune donnée ».
+    assert client.get("/dividends?ticker=etit").json() == []
+
+
+def test_indicateurs() -> None:
+    points = client.get("/stocks/snts/indicators").json()
+    assert [(p["date"], p["rsi14"], p["atr14"]) for p in points] == [
+        ("2026-07-15", 48.1235, None),
+        ("2026-07-16", 55.0, 2.5),
+    ]
+    dernier = client.get("/stocks/SNTS/indicators", params={"days": 1}).json()
+    assert [p["date"] for p in dernier] == ["2026-07-16"]
+
+
+def test_previsions() -> None:
+    resp = client.get("/stocks/SNTS/predictions")
+    assert resp.status_code == 200
+    assert resp.json()["date"] == "2026-07-16"
+    cinq, vingt = resp.json()["previsions"]
+    assert (cinq["horizon"], cinq["prix_5"], cinq["prix_95"]) == (5, 95.0, 116.0)
+    # La justesse est celle des bornes utilisées, réglées la semaine d'avant.
+    assert (cinq["justesse"]["date"], cinq["justesse"]["dedans"]) == ("2026-07-10", 0.87)
+    assert (vingt["horizon"], vingt["justesse"]) == (20, None)
+    assert client.get("/stocks/ETIT/predictions").status_code == 404  # suspendu
+    assert client.get("/stocks/SNTS/predictions?date=2026-07-15").status_code == 404
+
+
+def test_fondamentaux() -> None:
+    dernier, ancien = client.get("/stocks/SNTS/fundamentals").json()
+    assert (dernier["exercice"], dernier["per"], dernier["date_cours"]) == (
+        2025,
+        10.5,
+        "2026-07-16",
+    )
+    assert (ancien["exercice"], ancien["resultat_net"], ancien["per"]) == (2024, 90, None)
+
+
+def test_dividendes() -> None:
+    snts, ntlc = client.get("/dividends").json()
+    assert (snts["ticker"], snts["nom"], snts["document"]) == ("SNTS", "Société SNTS", PDF)
+    # Le cours de la veille (100) est déjà divisé par 10 : il valait 1 000 quand 50 F ont été payés.
+    assert (snts["net"], snts["net_ajuste"], snts["rendement_pct"]) == (50.0, 5.0, 5.0)
+    # Montant dont on ne sait pas s'il est brut ou net : pas de rendement.
+    assert (ntlc["montant_non_verifie"], ntlc["net_ajuste"], ntlc["rendement_pct"]) == (
+        12.0,
+        None,
+        None,
+    )
+    a_venir = client.get("/dividends", params={"debut": "2026-07-16"}).json()
+    assert [d["ticker"] for d in a_venir] == ["SNTS"]
+
+
+def test_avis() -> None:
+    def titres(**filtre: str | int) -> list[str | None]:
+        resp = client.get("/notices", params=filtre)
+        assert resp.status_code == 200
+        return [a["ticker"] for a in resp.json()]
+
+    # Du plus récent au plus ancien, puis les avis sans date de publication.
+    assert titres() == [None, "SNTS", "NTLC"]
+    assert titres(limit=1) == [None]
+    assert titres(ticker="snts") == ["SNTS"]
+    assert titres(famille="marche") == [None]
+    # L'assemblée du 3 août a été annoncée le 15 juillet.
+    assert titres(debut="2026-08-01", fin="2026-08-31") == ["SNTS"]
+    assert client.get("/notices", params={"famille": "inconnue"}).status_code == 422
+
+
 def test_bonds() -> None:
     resp = client.get("/bonds")
     assert resp.status_code == 200
-    assert {b["code"] for b in resp.json()} == {"TPCI.O1", "SNTS.O1", "FSNTS.O1"}
+    # Note d'agence récente, puis ancienne, puis obligation sans note. Le 17, les notes manquent.
+    assert [(b["code"], b["date"], b["note"], b["motif"]) for b in resp.json()] == [
+        ("FSNTS.O1", "2026-07-16", 60.0, None),
+        ("SNTS.O1", "2026-07-16", 90.0, None),
+        ("TPCI.O1", "2026-07-16", None, "sans_note_agence"),
+    ]
 
 
 def test_indices() -> None:
@@ -247,6 +428,8 @@ def test_bond_detail() -> None:
     # Un fonds a sa propre note, rangée sous le code de l'obligation.
     fonds = client.get("/bonds/fsnts.o1").json()
     assert [n["long_terme"] for n in fonds["notations"]] == ["AA"]
+    assert (fonds["note"], fonds["niveau"], fonds["origine"]) == (60.0, "BB-", "obligation")
+    assert [(a["agence"], a["date"]) for a in fonds["agences"]] == [("GCR", "2026-07-15")]
 
 
 def test_bonds_filtre_type() -> None:
