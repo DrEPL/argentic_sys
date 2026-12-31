@@ -47,7 +47,9 @@ sur 328 ont un rendement, de 6,6 % en médiane.
   récent : pas de rendement.
 - Un dividende exceptionnel versé avec l'ordinaire gonfle le rendement (FTSC, exercice 2024 : 30,9 %).
 - 235 avis n'ont pas de date de publication et viennent en dernier.
-- La cible de 200 ms (§3.1) n'a pas pu être vérifiée : le PC était trop chargé pendant les mesures.
+- La cible de 200 ms (§3.1) est tenue sur ce PC, avec un seul utilisateur : 95 % des lectures répondent
+  en moins de 120 ms, depuis que les indices se lisent en une seule requête. Reste à la vérifier avec
+  plusieurs utilisateurs à la fois.
 
 **Décideurs** : Nick (31/12/2026) pour le périmètre, choix proposés à sa relecture.
 

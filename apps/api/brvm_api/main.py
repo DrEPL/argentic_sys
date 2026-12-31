@@ -232,21 +232,14 @@ def _barres_action(db: Database, docs: list[dict]) -> list[OhlcvBar]:
 
 
 def _indices(db: Database) -> list[IndexItem]:
-    items = []
-    for code in db["indices_daily"].distinct("ticker"):
-        last = db["indices_daily"].find_one(
-            {"ticker": code}, {"_id": 0}, sort=[("date", DESCENDING)]
-        )
-        if last:
-            day = last["date"]
-            items.append(
-                IndexItem(
-                    code=code,
-                    close=last.get("close"),
-                    date=day.date() if hasattr(day, "date") else day,
-                )
-            )
-    return sorted(items, key=lambda i: i.code)
+    """Dernier niveau de chaque indice, en une seule requête."""
+    dernier = {"close": {"$last": "$close"}, "date": {"$last": "$date"}}
+    etapes: list[dict[str, Any]] = [
+        {"$sort": {"ticker": 1, "date": 1}},  # l'ordre de l'index : MongoDB saute au dernier jour
+        {"$group": {"_id": "$ticker", **dernier}},
+        {"$sort": {"_id": 1}},
+    ]
+    return [IndexItem(code=d["_id"], **d) for d in db["indices_daily"].aggregate(etapes)]
 
 
 @app.get("/health")
